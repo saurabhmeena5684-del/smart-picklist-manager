@@ -71,8 +71,6 @@ import type {
   SkuMatchResult,
 } from './types/picklist';
 
-const SAMPLE_PICKLIST_PATH = '/assets/aistudio/323ede84-198c-4385-91b3-67a6b78672d9_1b7d807a.pdf';
-const SAMPLE_PICKLIST_NAME = 'Unicommerce-Picklist-Sample.pdf';
 const DRIVE_FOLDER_STORAGE_KEY = 'picklist_drive_folder_url';
 
 function loadSavedFolderUrl(): string {
@@ -364,22 +362,6 @@ export default function App() {
       return;
     }
     void loadPicklistFromSource(file);
-  };
-
-  const handleLoadSamplePicklist = async () => {
-    setIsParsingPdf(true);
-    setPdfError(null);
-    try {
-      const response = await fetch(SAMPLE_PICKLIST_PATH);
-      if (!response.ok) {
-        throw new Error('Could not load the sample picklist PDF.');
-      }
-      const buffer = await response.arrayBuffer();
-      await loadPicklistFromSource(buffer, SAMPLE_PICKLIST_NAME);
-    } catch (err: unknown) {
-      setIsParsingPdf(false);
-      setPdfError(err instanceof Error ? err.message : 'Failed to load sample picklist PDF.');
-    }
   };
 
   // Selection mode handlers
@@ -1015,14 +997,6 @@ export default function App() {
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-sm font-semibold text-slate-900">Unicommerce Picklist PDF</h2>
-            <button
-              type="button"
-              onClick={() => void handleLoadSamplePicklist()}
-              disabled={isParsingPdf}
-              className="text-xs font-medium text-blue-700 hover:text-blue-800 hover:underline whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-            >
-              Load attached sample PDF
-            </button>
           </div>
 
           <div
@@ -1277,14 +1251,6 @@ export default function App() {
                 >
                   <Upload className="h-4 w-4" aria-hidden="true" />
                   Upload Picklist PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleLoadSamplePicklist()}
-                  disabled={isParsingPdf}
-                  className="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-                >
-                  Load Attached Sample PDF
                 </button>
               </div>
             </section>
