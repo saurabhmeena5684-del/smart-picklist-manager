@@ -515,9 +515,14 @@ export function saveLocalWorkspaceSnapshot(params: {
   matchResults: Record<string, SkuMatchResult>;
 }): void {
   try {
+    // Only persist picklists that belong to a saved 48-hour history entry so deleted or
+    // temporary unmatched PDFs never leave stale SKUs behind across refreshes.
+    if (!params.savedPicklist) {
+      return;
+    }
     const { items } = buildStoredItems(params.picklist.rows, params.matchResults);
     const now = Date.now();
-    const expiresAtMs = params.savedPicklist?.expiresAtMs ?? now + PICKLIST_TTL_MS;
+    const expiresAtMs = params.savedPicklist.expiresAtMs ?? now + PICKLIST_TTL_MS;
     const payload: LocalWorkspaceCache = {
       savedPicklist: params.savedPicklist,
       fileName: params.picklist.fileName,
@@ -533,7 +538,7 @@ export function saveLocalWorkspaceSnapshot(params: {
 }
 
 export function loadLocalWorkspaceSnapshot(): {
-  savedPicklist: SavedPicklistSummary | null;
+  savedPicklist: SavedPicklistSummary;
   picklist: ParsedPicklist;
   matchResults: Record<string, SkuMatchResult>;
 } | null {
@@ -541,7 +546,14 @@ export function loadLocalWorkspaceSnapshot(): {
     const raw = window.localStorage.getItem(LOCAL_WORKSPACE_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LocalWorkspaceCache;
-    if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0) {
+    if (
+      !parsed ||
+      !parsed.savedPicklist ||
+      !parsed.savedPicklist.id ||
+      !Array.isArray(parsed.items) ||
+      parsed.items.length === 0
+    ) {
+      window.localStorage.removeItem(LOCAL_WORKSPACE_STORAGE_KEY);
       return null;
     }
     if (!parsed.expiresAtMs || parsed.expiresAtMs <= Date.now()) {

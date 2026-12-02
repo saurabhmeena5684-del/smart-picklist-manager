@@ -20,7 +20,8 @@ interface SetupDrawerProps {
   onSaveFolderUrl: (newUrl: string) => void;
   publicAppUrl: string;
   onSavePublicAppUrl: (newUrl: string) => void;
-  onRefreshFolderCache: () => void;
+  onRefreshFolderCache: () => Promise<void> | void;
+  isRefreshingFolder?: boolean;
   indexedImageCount: number | null;
   user: User | null;
   isAuthenticated: boolean;
@@ -38,6 +39,7 @@ export function SetupDrawer({
   publicAppUrl,
   onSavePublicAppUrl,
   onRefreshFolderCache,
+  isRefreshingFolder = false,
   indexedImageCount,
   user,
   isAuthenticated,
@@ -112,10 +114,10 @@ export function SetupDrawer({
     window.setTimeout(() => setSavedPublicFeedback(false), 2200);
   };
 
-  const handleRefreshCache = () => {
-    onRefreshFolderCache();
+  const handleRefreshCache = async () => {
+    await onRefreshFolderCache();
     setRefreshedFeedback(true);
-    window.setTimeout(() => setRefreshedFeedback(false), 2200);
+    window.setTimeout(() => setRefreshedFeedback(false), 2400);
   };
 
   return (
@@ -231,18 +233,28 @@ export function SetupDrawer({
               )}
             </div>
 
-            {indexedImageCount !== null && (
+            {isAuthenticated && parsedFolderId && (
               <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-600">
                 <span className="font-mono tabular-nums">
-                  {indexedImageCount} Drive images indexed
+                  {indexedImageCount !== null
+                    ? `${indexedImageCount} Drive images indexed`
+                    : 'Folder ready to scan'}
                 </span>
                 <button
                   type="button"
-                  onClick={handleRefreshCache}
-                  className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
+                  onClick={() => void handleRefreshCache()}
+                  disabled={isRefreshingFolder}
+                  className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline whitespace-nowrap cursor-pointer disabled:opacity-50"
                 >
-                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                  {refreshedFeedback ? 'Cache cleared' : 'Refresh folder'}
+                  <RefreshCw
+                    className={`h-3 w-3 ${isRefreshingFolder ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  {isRefreshingFolder
+                    ? 'Syncing…'
+                    : refreshedFeedback
+                      ? 'Folder synced'
+                      : 'Refresh folder'}
                 </button>
               </div>
             )}
@@ -335,7 +347,9 @@ export function SetupDrawer({
                   <div className="truncate text-sm font-medium text-slate-900">
                     {user?.email || user?.displayName}
                   </div>
-                  <div className="text-xs text-slate-500">Read-only Google Drive access active</div>
+                  <div className="text-xs text-slate-500">
+                    Stays connected across refreshes until you sign out here.
+                  </div>
                 </div>
 
                 <button

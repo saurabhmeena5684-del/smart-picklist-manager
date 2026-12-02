@@ -159,8 +159,108 @@ export interface DriveFolderIndex {
   indexedAt: number;
 }
 
+const DRIVE_FOLDER_INDEX_STORAGE_KEY = 'picklist_drive_folder_index_v1';
+
+interface PersistedDriveFileRecord {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  w?: number;
+  h?: number;
+}
+
+interface PersistedDriveFolderPayload {
+  folderId: string;
+  indexedAt: number;
+  files: PersistedDriveFileRecord[];
+}
+
 // In-memory folder index cache keyed by folderId
 const folderIndexCache = new Map<string, DriveFolderIndex>();
+
+function buildFolderIndex(
+  folderId: string,
+  files: DriveFileMetadata[],
+  indexedAt: number,
+): DriveFolderIndex {
+  const byNormalizedKey = new Map<string, DriveFileMetadata>();
+  for (const file of files) {
+    const baseKey = normalizeSkuKey(stripImageExtension(file.name));
+    if (baseKey && !byNormalizedKey.has(baseKey)) {
+      byNormalizedKey.set(baseKey, file);
+    }
+    const rawKey = normalizeSkuKey(file.name);
+    if (rawKey && !byNormalizedKey.has(rawKey)) {
+      byNormalizedKey.set(rawKey, file);
+    }
+  }
+  return {
+    folderId,
+    totalImageCount: files.length,
+    byNormalizedKey,
+    indexedAt,
+  };
+}
+
+function savePersistedDriveFolderIndex(
+  folderId: string,
+  files: DriveFileMetadata[],
+  indexedAt: number,
+): void {
+  try {
+    const compact: PersistedDriveFileRecord[] = files.map((file) => ({
+      id: file.id,
+      name: file.name,
+      mimeType: file.mimeType || 'image/jpeg',
+      size: file.size,
+      w: file.imageMediaMetadata?.width,
+      h: file.imageMediaMetadata?.height,
+    }));
+    const payload: PersistedDriveFolderPayload = {
+      folderId,
+      indexedAt,
+      files: compact,
+    };
+    window.localStorage.setItem(DRIVE_FOLDER_INDEX_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore localStorage quota or private-mode errors
+  }
+}
+
+function loadPersistedDriveFolderIndex(folderId: string): DriveFolderIndex | null {
+  try {
+    const raw = window.localStorage.getItem(DRIVE_FOLDER_INDEX_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PersistedDriveFolderPayload;
+    if (!parsed || parsed.folderId !== folderId || !Array.isArray(parsed.files)) {
+      return null;
+    }
+    const files: DriveFileMetadata[] = parsed.files
+      .filter((item) => Boolean(item?.id && item?.name))
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        mimeType: item.mimeType || 'image/jpeg',
+        size: item.size,
+        imageMediaMetadata:
+          item.w && item.h ? { width: item.w, height: item.h } : undefined,
+      }));
+    const index = buildFolderIndex(folderId, files, parsed.indexedAt || Date.now());
+    folderIndexCache.set(folderId, index);
+    return index;
+  } catch {
+    return null;
+  }
+}
+
+export function getCachedDriveFolderCount(folderId: string | null): number | null {
+  if (!folderId) return null;
+  const inMemory = folderIndexCache.get(folderId);
+  if (inMemory) return inMemory.totalImageCount;
+  const persisted = loadPersistedDriveFolderIndex(folderId);
+  return persisted ? persisted.totalImageCount : null;
+}
 
 export function clearDriveFolderCache(folderId?: string): void {
   if (folderId) {
@@ -168,15 +268,30 @@ export function clearDriveFolderCache(folderId?: string): void {
   } else {
     folderIndexCache.clear();
   }
+  try {
+    if (!folderId) {
+      window.localStorage.removeItem(DRIVE_FOLDER_INDEX_STORAGE_KEY);
+      return;
+    }
+    const raw = window.localStorage.getItem(DRIVE_FOLDER_INDEX_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as PersistedDriveFolderPayload;
+    if (parsed?.folderId === folderId) {
+      window.localStorage.removeItem(DRIVE_FOLDER_INDEX_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 /**
- * Indexes all image files in the target Google Drive folder once in memory,
- * keyed strictly by normalized exact SKU filename (ignoring extension, case, and outer spaces).
+ * Indexes all image files in the target Google Drive folder, cached in memory and
+ * persisted as a non-sensitive filename index (zero auth tokens) so matching continues
+ * working seamlessly across page refreshes until the user signs out or refreshes the folder.
  */
 export async function getDriveFolderIndex(
   folderId: string,
-  accessToken: string,
+  accessToken: string | null,
   forceRefresh = false,
 ): Promise<DriveFolderIndex> {
   if (!forceRefresh) {
@@ -184,13 +299,22 @@ export async function getDriveFolderIndex(
     if (cached) {
       return cached;
     }
+    const persisted = loadPersistedDriveFolderIndex(folderId);
+    if (persisted) {
+      return persisted;
+    }
+  }
+
+  if (!accessToken) {
+    throw new DriveAuthError(
+      'Google Drive authorization is needed to scan this folder for the first time or refresh new images.',
+    );
   }
 
   const escapedFolderId = escapeDriveQueryString(folderId);
   const query = `'${escapedFolderId}' in parents and trashed = false and mimeType contains 'image/'`;
 
-  const byNormalizedKey = new Map<string, DriveFileMetadata>();
-  let totalImageCount = 0;
+  const allFiles: DriveFileMetadata[] = [];
   let pageToken: string | undefined;
   let pagesScanned = 0;
   const maxPages = 20; // Up to 20,000 image files
@@ -198,31 +322,16 @@ export async function getDriveFolderIndex(
   do {
     const pageRes = await listDriveFiles(query, accessToken, 1000, pageToken);
     const files = pageRes.files ?? [];
-    totalImageCount += files.length;
-
-    for (const file of files) {
-      const baseKey = normalizeSkuKey(stripImageExtension(file.name));
-      if (baseKey && !byNormalizedKey.has(baseKey)) {
-        byNormalizedKey.set(baseKey, file);
-      }
-      const rawKey = normalizeSkuKey(file.name);
-      if (rawKey && !byNormalizedKey.has(rawKey)) {
-        byNormalizedKey.set(rawKey, file);
-      }
-    }
+    allFiles.push(...files);
 
     pageToken = pageRes.nextPageToken;
     pagesScanned += 1;
   } while (pageToken && pagesScanned < maxPages);
 
-  const index: DriveFolderIndex = {
-    folderId,
-    totalImageCount,
-    byNormalizedKey,
-    indexedAt: Date.now(),
-  };
-
+  const indexedAt = Date.now();
+  const index = buildFolderIndex(folderId, allFiles, indexedAt);
   folderIndexCache.set(folderId, index);
+  savePersistedDriveFolderIndex(folderId, allFiles, indexedAt);
   return index;
 }
 

@@ -22,6 +22,7 @@ import {
   Settings,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { PicklistTable } from './components/PicklistTable';
@@ -43,6 +44,7 @@ import {
   downloadOriginalImageBlob,
   DriveAuthError,
   extractDriveFolderId,
+  getCachedDriveFolderCount,
   getDriveFolderIndex,
   getPublicDriveFullResUrl,
   getPublicDriveThumbnailUrl,
@@ -99,8 +101,9 @@ export default function App() {
   // Check if opened via a 48-hour shared phone link (?share=<id>)
   const [sharedRouteId, setSharedRouteId] = useState<string | null>(getShareIdFromUrl);
 
-  // Firebase Auth user (persists across refreshes) vs in-memory Drive OAuth token
+  // Firebase Auth user (persists across refreshes until explicit sign-out in Setup)
   const [user, setUser] = useState<User | null>(null);
+  const [isAuthReady, setIsAuthReady] = useState(false);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -109,10 +112,13 @@ export default function App() {
   const [folderInput, setFolderInput] = useState<string>(loadSavedFolderUrl);
   const [publicAppUrl, setPublicAppUrl] = useState<string>(getSavedPublicAppUrl);
   const [isSetupOpen, setIsSetupOpen] = useState(false);
-  const [indexedImageCount, setIndexedImageCount] = useState<number | null>(null);
+  const [isRefreshingFolder, setIsRefreshingFolder] = useState(false);
   const folderId = extractDriveFolderId(folderInput);
+  const [indexedImageCount, setIndexedImageCount] = useState<number | null>(() =>
+    getCachedDriveFolderCount(extractDriveFolderId(loadSavedFolderUrl())),
+  );
 
-  // Picklist PDF + active saved snapshot (restored instantly across page refreshes)
+  // Picklist PDF + active saved snapshot (restored only for saved 48h picklists)
   const initialLocal = useMemo(() => loadLocalWorkspaceSnapshot(), []);
   const [picklist, setPicklist] = useState<ParsedPicklist | null>(
     () => initialLocal?.picklist ?? null,
@@ -151,6 +157,7 @@ export default function App() {
     new Map(),
   );
   const restoredFromFirestoreRef = useRef(false);
+  const hasFreshUploadRef = useRef(false);
 
   const revokeAllOriginalBlobs = useCallback(() => {
     for (const entry of originalBlobCacheRef.current.values()) {
@@ -158,6 +165,20 @@ export default function App() {
     }
     originalBlobCacheRef.current.clear();
   }, []);
+
+  const clearCurrentPicklist = useCallback(() => {
+    revokeAllOriginalBlobs();
+    clearLocalWorkspaceSnapshot();
+    hasFreshUploadRef.current = false;
+    setPicklist(null);
+    setActiveSavedPicklist(null);
+    setMatchResults({});
+    setSelectedRowIds(new Set());
+    setActiveModalRowId(null);
+    setPdfError(null);
+    setMatchErrorBanner(null);
+    setShareError(null);
+  }, [revokeAllOriginalBlobs]);
 
   // Listen to browser back/forward navigation for ?share= links
   useEffect(() => {
@@ -173,6 +194,7 @@ export default function App() {
     const unsubscribe = initAuth((authedUser, driveToken) => {
       setUser(authedUser);
       setAccessToken(driveToken);
+      setIsAuthReady(true);
       if (authedUser) {
         setAuthError(null);
       }
@@ -183,9 +205,9 @@ export default function App() {
     };
   }, [revokeAllOriginalBlobs]);
 
-  // Persist current workspace snapshot locally whenever picklist / matches / saved summary change
+  // Persist current workspace snapshot locally ONLY when it belongs to a saved 48h picklist
   useEffect(() => {
-    if (!picklist) return;
+    if (!picklist || !activeSavedPicklist) return;
     saveLocalWorkspaceSnapshot({
       savedPicklist: activeSavedPicklist,
       picklist,
@@ -210,16 +232,24 @@ export default function App() {
         if (cancelled) return;
         setHistory(activeList);
 
+        // If all picklists in history were deleted/expired, never keep stale SKUs on screen
+        if (activeList.length === 0) {
+          clearLocalWorkspaceSnapshot();
+          if (!hasFreshUploadRef.current) {
+            clearCurrentPicklist();
+          }
+          return;
+        }
+
         // If the locally cached saved picklist was deleted or expired, sync cleanly
         if (activeSavedPicklist) {
           const stillExists = activeList.find((item) => item.id === activeSavedPicklist.id);
           if (!stillExists) {
-            clearLocalWorkspaceSnapshot(activeSavedPicklist.id);
-            setActiveSavedPicklist(null);
-            if (activeList.length === 0) {
-              setPicklist(null);
-              setMatchResults({});
-              setSelectedRowIds(new Set());
+            if (!hasFreshUploadRef.current) {
+              clearCurrentPicklist();
+            } else {
+              clearLocalWorkspaceSnapshot(activeSavedPicklist.id);
+              setActiveSavedPicklist(null);
             }
           } else {
             setActiveSavedPicklist(stillExists);
@@ -227,7 +257,12 @@ export default function App() {
         }
 
         // If workspace has no picklist open yet (e.g. fresh browser/device), auto-restore the last created picklist
-        if (!picklist && !restoredFromFirestoreRef.current && activeList.length > 0) {
+        if (
+          !picklist &&
+          !hasFreshUploadRef.current &&
+          !restoredFromFirestoreRef.current &&
+          activeList.length > 0
+        ) {
           restoredFromFirestoreRef.current = true;
           const latest = activeList[0];
           const loaded = await loadSharedPicklistById(latest.id);
@@ -265,6 +300,15 @@ export default function App() {
       setAccessToken(result.accessToken);
       setMatchErrorBanner(null);
       setShareError(null);
+
+      // Warm and persist the non-sensitive Drive filename index right after login
+      // so future page refreshes stay connected and match instantly without re-login popups.
+      if (folderId) {
+        void getDriveFolderIndex(folderId, result.accessToken, true)
+          .then((idx) => setIndexedImageCount(idx.totalImageCount))
+          .catch(() => {});
+      }
+
       return result;
     } catch (err: unknown) {
       const message =
@@ -284,8 +328,8 @@ export default function App() {
     clearDriveFolderCache();
     setIndexedImageCount(null);
     setHistory([]);
-    revokeAllOriginalBlobs();
-    setActiveModalRowId(null);
+    restoredFromFirestoreRef.current = false;
+    clearCurrentPicklist();
   };
 
   const handleSaveFolderUrl = (newUrl: string) => {
@@ -304,9 +348,38 @@ export default function App() {
     savePublicAppUrl(newUrl);
   };
 
-  const handleRefreshFolderCache = () => {
+  const handleRefreshFolderCache = async () => {
     clearDriveFolderCache();
     setIndexedImageCount(null);
+    if (!folderId) return;
+
+    setIsRefreshingFolder(true);
+    try {
+      let token = accessToken ?? getAccessToken();
+      if (!token) {
+        const signedIn = await handleGoogleSignIn();
+        if (!signedIn) return;
+        token = signedIn.accessToken;
+      }
+      const freshIndex = await getDriveFolderIndex(folderId, token, true);
+      setIndexedImageCount(freshIndex.totalImageCount);
+    } catch (err: unknown) {
+      if (err instanceof DriveAuthError) {
+        clearAccessToken();
+        setAccessToken(null);
+        const signedIn = await handleGoogleSignIn();
+        if (signedIn) {
+          const freshIndex = await getDriveFolderIndex(folderId, signedIn.accessToken, true);
+          setIndexedImageCount(freshIndex.totalImageCount);
+        }
+      } else {
+        setAuthError(
+          err instanceof Error ? err.message : 'Unable to refresh Google Drive folder index.',
+        );
+      }
+    } finally {
+      setIsRefreshingFolder(false);
+    }
   };
 
   const loadPicklistFromSource = async (source: File | ArrayBuffer, fileName?: string) => {
@@ -322,6 +395,7 @@ export default function App() {
     try {
       const parsed = await parseUnicommercePicklistPdf(source, fileName);
       if (parsed.rows.length === 0) {
+        hasFreshUploadRef.current = false;
         setPicklist(null);
         setSelectedRowIds(new Set());
         setPdfError(
@@ -329,10 +403,12 @@ export default function App() {
         );
         return;
       }
+      hasFreshUploadRef.current = true;
       setPicklist(parsed);
       setSelectionMode('manual');
       setSelectedRowIds(new Set([parsed.rows[0].rowId]));
     } catch (err: unknown) {
+      hasFreshUploadRef.current = false;
       setPicklist(null);
       setSelectedRowIds(new Set());
       setPdfError(err instanceof Error ? err.message : 'Unable to parse the uploaded PDF file.');
@@ -586,9 +662,11 @@ export default function App() {
       return;
     }
 
+    // Only prompt Google Sign-In if the user is actually signed out.
+    // Once signed in, the cached Drive folder filename index lets matching run across page refreshes without re-prompting.
     let currentUser = user;
     let token = accessToken ?? getAccessToken();
-    if (!token || !currentUser) {
+    if (!currentUser) {
       const signedIn = await handleGoogleSignIn();
       if (!signedIn) return;
       currentUser = signedIn.user;
@@ -611,7 +689,33 @@ export default function App() {
     });
 
     try {
-      const folderIndex = await getDriveFolderIndex(folderId, token);
+      let folderIndex;
+      try {
+        folderIndex = await getDriveFolderIndex(folderId, token);
+      } catch (indexErr: unknown) {
+        // First time scanning this Drive folder on this browser (or token expired while scanning)
+        if (indexErr instanceof DriveAuthError) {
+          clearAccessToken();
+          setAccessToken(null);
+          const signedIn = await handleGoogleSignIn();
+          if (!signedIn) {
+            setMatchResults((prev) => {
+              const next = { ...prev };
+              for (const row of targetRows) {
+                delete next[row.rowId];
+              }
+              return next;
+            });
+            return;
+          }
+          currentUser = signedIn.user;
+          token = signedIn.accessToken;
+          folderIndex = await getDriveFolderIndex(folderId, token);
+        } else {
+          throw indexErr;
+        }
+      }
+
       setIndexedImageCount(folderIndex.totalImageCount);
 
       const resolvedUpdates: Record<string, SkuMatchResult> = {};
@@ -641,7 +745,7 @@ export default function App() {
           naturalHeight: exactFile.imageMediaMetadata?.height,
         };
 
-        if (!cachedOriginal && (targetRows.length === 1 || !exactFile.thumbnailLink)) {
+        if (token && !cachedOriginal && (targetRows.length === 1 || !exactFile.thumbnailLink)) {
           rowsNeedingDirectOriginal.push({ rowId: row.rowId, fileId: exactFile.id });
         }
       }
@@ -658,8 +762,10 @@ export default function App() {
         activeSavedPicklist,
       );
 
-      for (const item of rowsNeedingDirectOriginal) {
-        await fetchOriginalForRow(item.rowId, item.fileId, token);
+      if (token) {
+        for (const item of rowsNeedingDirectOriginal) {
+          await fetchOriginalForRow(item.rowId, item.fileId, token);
+        }
       }
     } catch (err: unknown) {
       if (err instanceof DriveAuthError) {
@@ -804,16 +910,14 @@ export default function App() {
     setDeletingHistoryId(item.id);
     try {
       await deleteSharedPicklist(item.id, item.chunkCount);
-      setHistory((prev) => prev.filter((h) => h.id !== item.id));
-      clearLocalWorkspaceSnapshot(item.id);
+      const remaining = history.filter((h) => h.id !== item.id);
+      setHistory(remaining);
 
-      if (activeSavedPicklist?.id === item.id) {
-        revokeAllOriginalBlobs();
-        setActiveSavedPicklist(null);
-        setPicklist(null);
-        setMatchResults({});
-        setSelectedRowIds(new Set());
-        setActiveModalRowId(null);
+      // Clear displayed SKUs whenever the deleted picklist was open OR all picklists are now deleted
+      if (activeSavedPicklist?.id === item.id || remaining.length === 0) {
+        clearCurrentPicklist();
+      } else {
+        clearLocalWorkspaceSnapshot(item.id);
       }
     } catch (err) {
       console.error('Failed to delete picklist:', err);
@@ -830,13 +934,7 @@ export default function App() {
         await deleteSharedPicklist(item.id, item.chunkCount);
       }
       setHistory([]);
-      clearLocalWorkspaceSnapshot();
-      revokeAllOriginalBlobs();
-      setActiveSavedPicklist(null);
-      setPicklist(null);
-      setMatchResults({});
-      setSelectedRowIds(new Set());
-      setActiveModalRowId(null);
+      clearCurrentPicklist();
     } catch (err) {
       console.error('Failed to clear picklist history:', err);
       setShareError('Some history items could not be deleted. Please try again.');
@@ -887,7 +985,7 @@ export default function App() {
       ? matchResults[activeModalRowId]
       : null;
 
-  const isDriveConnected = Boolean(user && accessToken);
+  const isSignedIn = Boolean(user);
   const activeShareUrl = useMemo(
     () => (activeSavedPicklist ? buildShareUrl(activeSavedPicklist.id) : null),
     [activeSavedPicklist, publicAppUrl],
@@ -968,17 +1066,11 @@ export default function App() {
             </p>
           </div>
 
-          {!isDriveConnected && (
+          {isAuthReady && !isSignedIn && (
             <GoogleSignInButton
               onClick={() => void handleGoogleSignIn()}
               disabled={isLoggingIn}
-              label={
-                isLoggingIn
-                  ? 'Signing in…'
-                  : user
-                    ? 'Reconnect Google Drive'
-                    : 'Sign in with Google'
-              }
+              label={isLoggingIn ? 'Signing in…' : 'Sign in with Google'}
             />
           )}
         </section>
@@ -1065,19 +1157,30 @@ export default function App() {
                   </span>
                 </div>
 
-                {matchSummary.total > 0 && (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
-                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span className="font-mono tabular-nums">{matchSummary.matched}</span> matched
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-medium text-red-700">
-                      <ImageOff className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span className="font-mono tabular-nums">{matchSummary.notFound}</span> not
-                      found
-                    </span>
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {matchSummary.total > 0 && (
+                    <>
+                      <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span className="font-mono tabular-nums">{matchSummary.matched}</span>{' '}
+                        matched
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-medium text-red-700">
+                        <ImageOff className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span className="font-mono tabular-nums">{matchSummary.notFound}</span> not
+                        found
+                      </span>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={clearCurrentPicklist}
+                    className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                    Remove PDF
+                  </button>
+                </div>
               </div>
             ) : (
               <p className="text-xs text-slate-500">No picklist uploaded yet.</p>
@@ -1202,11 +1305,11 @@ export default function App() {
               <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{matchErrorBanner}</span>
             </div>
-            {!isDriveConnected && (
+            {!isSignedIn && (
               <GoogleSignInButton
                 onClick={() => void handleGoogleSignIn()}
                 disabled={isLoggingIn}
-                label="Sign in again"
+                label="Sign in with Google"
               />
             )}
           </div>
@@ -1365,9 +1468,10 @@ export default function App() {
         publicAppUrl={publicAppUrl}
         onSavePublicAppUrl={handleSavePublicAppUrl}
         onRefreshFolderCache={handleRefreshFolderCache}
+        isRefreshingFolder={isRefreshingFolder}
         indexedImageCount={indexedImageCount}
         user={user}
-        isAuthenticated={isDriveConnected}
+        isAuthenticated={isSignedIn}
         isLoggingIn={isLoggingIn}
         authError={authError}
         onSignIn={() => void handleGoogleSignIn()}
