@@ -1,0 +1,386 @@
+import { useEffect, useState } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  AlertCircle,
+  Check,
+  FolderOpen,
+  Globe,
+  LogOut,
+  RefreshCw,
+  RotateCcw,
+  X,
+} from 'lucide-react';
+import { GoogleSignInButton } from './GoogleSignInButton';
+import { DEFAULT_DRIVE_FOLDER_URL, extractDriveFolderId } from '../services/driveMatcher';
+
+interface SetupDrawerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  folderUrl: string;
+  onSaveFolderUrl: (newUrl: string) => void;
+  publicAppUrl: string;
+  onSavePublicAppUrl: (newUrl: string) => void;
+  onRefreshFolderCache: () => void;
+  indexedImageCount: number | null;
+  user: User | null;
+  isAuthenticated: boolean;
+  isLoggingIn: boolean;
+  authError: string | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
+}
+
+export function SetupDrawer({
+  isOpen,
+  onClose,
+  folderUrl,
+  onSaveFolderUrl,
+  publicAppUrl,
+  onSavePublicAppUrl,
+  onRefreshFolderCache,
+  indexedImageCount,
+  user,
+  isAuthenticated,
+  isLoggingIn,
+  authError,
+  onSignIn,
+  onSignOut,
+}: SetupDrawerProps) {
+  const [draftUrl, setDraftUrl] = useState(folderUrl);
+  const [savedFeedback, setSavedFeedback] = useState(false);
+  const [draftPublicUrl, setDraftPublicUrl] = useState(publicAppUrl);
+  const [savedPublicFeedback, setSavedPublicFeedback] = useState(false);
+  const [refreshedFeedback, setRefreshedFeedback] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setDraftUrl(folderUrl);
+      setDraftPublicUrl(publicAppUrl);
+      setSavedFeedback(false);
+      setSavedPublicFeedback(false);
+      setRefreshedFeedback(false);
+    }
+  }, [isOpen, folderUrl, publicAppUrl]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const parsedFolderId = extractDriveFolderId(draftUrl);
+  const hasUnsavedChanges = draftUrl.trim() !== folderUrl.trim();
+
+  const trimmedPublic = draftPublicUrl.trim();
+  const isPublicUrlValid =
+    trimmedPublic === '' ||
+    (() => {
+      try {
+        const parsed = new URL(trimmedPublic);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      } catch {
+        return false;
+      }
+    })();
+  const hasUnsavedPublicUrl = trimmedPublic !== publicAppUrl.trim();
+
+  const handleSave = () => {
+    if (!parsedFolderId) return;
+    onSaveFolderUrl(draftUrl.trim());
+    setSavedFeedback(true);
+    window.setTimeout(() => setSavedFeedback(false), 2200);
+  };
+
+  const handleResetDefault = () => {
+    setDraftUrl(DEFAULT_DRIVE_FOLDER_URL);
+    onSaveFolderUrl(DEFAULT_DRIVE_FOLDER_URL);
+    setSavedFeedback(true);
+    window.setTimeout(() => setSavedFeedback(false), 2200);
+  };
+
+  const handleSavePublicUrl = () => {
+    if (!isPublicUrlValid) return;
+    onSavePublicAppUrl(trimmedPublic);
+    setSavedPublicFeedback(true);
+    window.setTimeout(() => setSavedPublicFeedback(false), 2200);
+  };
+
+  const handleRefreshCache = () => {
+    onRefreshFolderCache();
+    setRefreshedFeedback(true);
+    window.setTimeout(() => setRefreshedFeedback(false), 2200);
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Setup"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[1px]"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div className="flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-xl">
+        {/* Drawer header */}
+        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Setup</h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              One-time Google Drive and public share link settings
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close setup panel"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Drawer body */}
+        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-8">
+          {/* Section 1: Google Drive Image Folder */}
+          <section className="space-y-3">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-slate-900">Google Drive Image Folder</h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Paste the Google Drive folder link where your SKU-named product images are stored.
+                Keep folder sharing set to &ldquo;Anyone with the link can view&rdquo; so phones
+                can load images directly in any browser.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <label
+                htmlFor="setup-drive-folder-url"
+                className="block text-xs font-medium text-slate-700"
+              >
+                Folder link or ID
+              </label>
+              <div className="relative">
+                <FolderOpen
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  id="setup-drive-folder-url"
+                  type="text"
+                  value={draftUrl}
+                  onChange={(event) => {
+                    setDraftUrl(event.target.value);
+                    setSavedFeedback(false);
+                  }}
+                  placeholder="https://drive.google.com/drive/folders/..."
+                  className="h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                />
+              </div>
+
+              <div className="text-xs text-slate-500">
+                {parsedFolderId ? (
+                  <>
+                    Detected Folder ID:{' '}
+                    <span className="font-mono text-slate-700">{parsedFolderId}</span>
+                  </>
+                ) : (
+                  <span className="text-red-700">
+                    Enter a valid Google Drive folder URL or folder ID.
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={!parsedFolderId || !hasUnsavedChanges}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-xs font-medium text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Save Folder
+                </button>
+                {draftUrl.trim() !== DEFAULT_DRIVE_FOLDER_URL && (
+                  <button
+                    type="button"
+                    onClick={handleResetDefault}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Reset default
+                  </button>
+                )}
+              </div>
+
+              {savedFeedback && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  Saved
+                </span>
+              )}
+            </div>
+
+            {indexedImageCount !== null && (
+              <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                <span className="font-mono tabular-nums">
+                  {indexedImageCount} Drive images indexed
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRefreshCache}
+                  className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
+                >
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                  {refreshedFeedback ? 'Cache cleared' : 'Refresh folder'}
+                </button>
+              </div>
+            )}
+          </section>
+
+          <hr className="border-slate-200" />
+
+          {/* Section 2: Public Website URL for Phone Share Links */}
+          <section className="space-y-3">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Public Website URL (For Phone Links)
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                After you publish/deploy this website (e.g. Cloud Run or custom domain), paste your
+                public URL here if you want copied share links from the editor preview to always use
+                your public website address.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <label
+                htmlFor="setup-public-app-url"
+                className="block text-xs font-medium text-slate-700"
+              >
+                Deployed public URL (optional)
+              </label>
+              <div className="relative">
+                <Globe
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  id="setup-public-app-url"
+                  type="url"
+                  value={draftPublicUrl}
+                  onChange={(event) => {
+                    setDraftPublicUrl(event.target.value);
+                    setSavedPublicFeedback(false);
+                  }}
+                  placeholder="https://your-deployed-app.run.app"
+                  className="h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                />
+              </div>
+              {!isPublicUrlValid && (
+                <p className="text-xs text-red-700">
+                  Enter a full URL starting with https://
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={handleSavePublicUrl}
+                disabled={!isPublicUrlValid || !hasUnsavedPublicUrl}
+                className="inline-flex h-9 items-center rounded-md border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap cursor-pointer"
+              >
+                Save Public URL
+              </button>
+
+              {savedPublicFeedback && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  Saved
+                </span>
+              )}
+            </div>
+          </section>
+
+          <hr className="border-slate-200" />
+
+          {/* Section 3: Google Drive Connection */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">Google Drive Account</h3>
+              <span
+                className={`text-xs font-medium ${
+                  isAuthenticated ? 'text-emerald-700' : 'text-slate-500'
+                }`}
+              >
+                {isAuthenticated ? 'Connected' : 'Not signed in'}
+              </span>
+            </div>
+
+            {isAuthenticated ? (
+              <div className="space-y-3 rounded-md border border-slate-200 bg-slate-50/70 p-4">
+                <div className="space-y-0.5">
+                  <div className="text-xs text-slate-500">Signed in account</div>
+                  <div className="truncate text-sm font-medium text-slate-900">
+                    {user?.email || user?.displayName}
+                  </div>
+                  <div className="text-xs text-slate-500">Read-only Google Drive access active</div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  Sign out
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Sign in with Google to grant read-only permission to search your folder and load
+                  original full-resolution SKU images.
+                </p>
+                <GoogleSignInButton
+                  onClick={onSignIn}
+                  disabled={isLoggingIn}
+                  label={isLoggingIn ? 'Signing in…' : 'Sign in with Google'}
+                />
+              </div>
+            )}
+
+            {authError && (
+              <div className="flex items-start gap-2 text-xs text-red-700">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{authError}</span>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Drawer footer */}
+        <div className="border-t border-slate-200 px-6 py-3.5 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-9 items-center rounded-md border border-slate-200 bg-white px-4 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

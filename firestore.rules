@@ -1,0 +1,201 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isWithin48Hours(ts) {
+      return ts is timestamp
+        && ts > request.time
+        && ts <= request.time + duration.value(48, 'h') + duration.value(2, 'm');
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidPicklist(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'fileName',
+          'pageCount',
+          'totalRows',
+          'chunkCount',
+          'matchedCount',
+          'notFoundCount',
+          'folderId',
+          'createdAt',
+          'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'fileName',
+          'pageCount',
+          'totalRows',
+          'chunkCount',
+          'matchedCount',
+          'notFoundCount',
+          'folderId',
+          'createdAt',
+          'expiresAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId == request.auth.uid
+        && data.fileName is string
+        && data.fileName.size() >= 1
+        && data.fileName.size() <= 200
+        && data.pageCount is int
+        && data.pageCount >= 1
+        && data.pageCount <= 500
+        && data.totalRows is int
+        && data.totalRows >= 1
+        && data.totalRows <= 2000
+        && data.chunkCount is int
+        && data.chunkCount >= 1
+        && data.chunkCount <= 40
+        && data.matchedCount is int
+        && data.matchedCount >= 0
+        && data.matchedCount <= 2000
+        && data.notFoundCount is int
+        && data.notFoundCount >= 0
+        && data.notFoundCount <= 2000
+        && data.folderId is string
+        && data.folderId.size() >= 1
+        && data.folderId.size() <= 128
+        && data.folderId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp;
+    }
+
+    function isValidPicklistChunk(data, picklistId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'picklistId',
+          'chunkIndex',
+          'items',
+          'createdAt',
+          'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'picklistId',
+          'chunkIndex',
+          'items',
+          'createdAt',
+          'expiresAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId == request.auth.uid
+        && data.picklistId is string
+        && data.picklistId.size() >= 1
+        && data.picklistId.size() <= 128
+        && data.picklistId == picklistId
+        && data.chunkIndex is int
+        && data.chunkIndex >= 0
+        && data.chunkIndex < 40
+        && data.items is list
+        && data.items.size() >= 1
+        && data.items.size() <= 50
+        && data.items[0] is map
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp;
+    }
+
+    // --- /picklists/{picklistId} ---
+    match /picklists/{picklistId} {
+      // Anyone with the exact unguessable link may fetch while within 48h; owner can always fetch
+      allow get: if isValidId(picklistId)
+        && (existing().expiresAt > request.time || (isSignedIn() && existing().ownerId == request.auth.uid));
+
+      // Query Enforcer: only the authenticated owner may list their own picklist history
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      // Create: verified owner, strict schema, server timestamp, <= 48h expiry
+      allow create: if isVerifiedUser()
+        && isValidId(picklistId)
+        && isValidPicklist(incoming())
+        && incoming().createdAt == request.time
+        && isWithin48Hours(incoming().expiresAt);
+
+      // Action-based update: owner may update match counts only; identity & timestamps immutable
+      allow update: if isVerifiedUser()
+        && isValidId(picklistId)
+        && isValidPicklist(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().expiresAt == existing().expiresAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['matchedCount', 'notFoundCount']);
+
+      // Manual delete: only verified owner
+      allow delete: if isVerifiedUser()
+        && isValidId(picklistId)
+        && existing().ownerId == request.auth.uid;
+
+      // --- /picklists/{picklistId}/chunks/{chunkId} ---
+      match /chunks/{chunkId} {
+        // Fetch by deterministic chunkId (chunk_0, chunk_1, ...): enforces 48h expiry & live parent
+        allow get: if isValidId(picklistId)
+          && isValidId(chunkId)
+          && (existing().expiresAt > request.time || (isSignedIn() && existing().ownerId == request.auth.uid))
+          && exists(/databases/$(database)/documents/picklists/$(picklistId));
+
+        // No list needed on chunks (deterministic chunk_0..chunk_{chunkCount-1})
+        allow list: if false;
+
+        // Master Gate + Global Consistency: parent picklist must exist and belong to owner
+        allow create: if isVerifiedUser()
+          && isValidId(picklistId)
+          && isValidId(chunkId)
+          && isValidPicklistChunk(incoming(), picklistId)
+          && incoming().createdAt == request.time
+          && isWithin48Hours(incoming().expiresAt)
+          && get(/databases/$(database)/documents/picklists/$(picklistId)).data.ownerId == request.auth.uid;
+
+        allow update: if isVerifiedUser()
+          && isValidId(picklistId)
+          && isValidId(chunkId)
+          && isValidPicklistChunk(incoming(), picklistId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().picklistId == existing().picklistId
+          && incoming().chunkIndex == existing().chunkIndex
+          && incoming().createdAt == existing().createdAt
+          && incoming().expiresAt == existing().expiresAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['items'])
+          && get(/databases/$(database)/documents/picklists/$(picklistId)).data.ownerId == request.auth.uid;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(picklistId)
+          && isValidId(chunkId)
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/picklists/$(picklistId)).data.ownerId == request.auth.uid;
+      }
+    }
+  }
+}

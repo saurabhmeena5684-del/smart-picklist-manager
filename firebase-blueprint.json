@@ -1,0 +1,128 @@
+{
+  "entities": {
+    "Picklist": {
+      "title": "Picklist",
+      "description": "A saved and shareable Unicommerce picklist snapshot valid for 48 hours unless manually deleted by its owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the user who created the picklist."
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Original filename of the uploaded Unicommerce picklist PDF."
+        },
+        "pageCount": {
+          "type": "integer",
+          "description": "Number of pages parsed from the PDF (1 to 500)."
+        },
+        "totalRows": {
+          "type": "integer",
+          "description": "Total number of SKU rows in the picklist (1 to 2000)."
+        },
+        "chunkCount": {
+          "type": "integer",
+          "description": "Number of bounded item chunk documents under /chunks (1 to 40)."
+        },
+        "matchedCount": {
+          "type": "integer",
+          "description": "Count of rows matched to an exact Google Drive SKU image."
+        },
+        "notFoundCount": {
+          "type": "integer",
+          "description": "Count of rows where no exact SKU image was found."
+        },
+        "folderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Google Drive folder ID used for SKU matching."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the picklist was saved."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Expiration timestamp exactly 48 hours after creation."
+        }
+      },
+      "required": [
+        "ownerId",
+        "fileName",
+        "pageCount",
+        "totalRows",
+        "chunkCount",
+        "matchedCount",
+        "notFoundCount",
+        "folderId",
+        "createdAt",
+        "expiresAt"
+      ]
+    },
+    "PicklistChunk": {
+      "title": "PicklistChunk",
+      "description": "A strictly bounded chunk (up to 50 rows) of picklist line items and matched Google Drive file references.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the picklist owner."
+        },
+        "picklistId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent picklist document ID."
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "description": "Zero-based chunk sequence index (0 to 39)."
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list of up to 50 picklist row maps with exact SKU match metadata."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the chunk was saved."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Expiration timestamp matching parent picklist (48 hours)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "picklistId",
+        "chunkIndex",
+        "items",
+        "createdAt",
+        "expiresAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/picklists/{picklistId}": {
+      "schema": { "$ref": "#/entities/Picklist" },
+      "description": "Saved picklist snapshots with 48-hour expiration and owner-controlled history/deletion."
+    },
+    "/picklists/{picklistId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/PicklistChunk" },
+      "description": "Bounded chunks (max 50 items each) belonging to a saved picklist."
+    }
+  }
+}

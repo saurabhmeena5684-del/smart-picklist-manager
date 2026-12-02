@@ -1,0 +1,6 @@
+{
+  "name": "Picklist SKU Matcher",
+  "description": "Upload Unicommerce picklist PDFs and match product SKUs to their exact original full-resolution images in Google Drive.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
