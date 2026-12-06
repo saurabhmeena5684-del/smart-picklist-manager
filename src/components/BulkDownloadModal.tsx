@@ -580,8 +580,8 @@ export function BulkDownloadModal({
                 No matched images found for this filter
               </p>
               <p className="mt-1 max-w-md text-xs text-slate-500">
-                Try changing Category, Supplier, or Brand above, or match more SKUs from the
-                picklist table first.
+                Try changing Category, Supplier, or Brand above, or match more SKUs from the SKU
+                table first.
               </p>
             </div>
           ) : (

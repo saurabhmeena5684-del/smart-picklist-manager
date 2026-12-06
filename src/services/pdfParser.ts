@@ -861,7 +861,7 @@ export async function parseUnicommercePicklistPdf(
   source: File | ArrayBuffer,
   overrideFileName?: string,
 ): Promise<ParsedPicklist> {
-  const fileName = source instanceof File ? source.name : overrideFileName || 'picklist.pdf';
+  const fileName = source instanceof File ? source.name : overrideFileName || 'sku-sheet.pdf';
   const buffer = source instanceof File ? await source.arrayBuffer() : source;
   const data = new Uint8Array(buffer);
 

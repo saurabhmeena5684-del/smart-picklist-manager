@@ -146,9 +146,9 @@ export default function App() {
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   // Selection & matching state
-  const [selectionMode, setSelectionMode] = useState<SelectionMode>('manual');
-  const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(() =>
-    initialLocal?.picklist.rows[0] ? new Set([initialLocal.picklist.rows[0].rowId]) : new Set(),
+  const [selectionMode, setSelectionMode] = useState<SelectionMode>('all');
+  const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(
+    () => new Set(initialLocal?.picklist.rows.map((row) => row.rowId) ?? []),
   );
   const [matchResults, setMatchResults] = useState<Record<string, SkuMatchResult>>(
     () => initialLocal?.matchResults ?? {},
@@ -290,8 +290,8 @@ export default function App() {
             });
             setMatchResults(loaded.matchResults);
             setActiveSavedPicklist(loaded.summary);
-            setSelectionMode('manual');
-            setSelectedRowIds(loaded.rows[0] ? new Set([loaded.rows[0].rowId]) : new Set());
+            setSelectionMode('all');
+            setSelectedRowIds(new Set(loaded.rows.map((row) => row.rowId)));
           }
         }
       })
@@ -471,14 +471,14 @@ export default function App() {
         setPicklist(null);
         setSelectedRowIds(new Set());
         setPdfError(
-          'No SKU rows could be read from this PDF. Please upload a text-based Unicommerce picklist PDF.',
+          'No SKU rows could be read from this PDF. Please upload a text-based SKU sheet PDF.',
         );
         return;
       }
       hasFreshUploadRef.current = true;
       setPicklist(parsed);
-      setSelectionMode('manual');
-      setSelectedRowIds(new Set([parsed.rows[0].rowId]));
+      setSelectionMode('all');
+      setSelectedRowIds(new Set(parsed.rows.map((row) => row.rowId)));
     } catch (err: unknown) {
       hasFreshUploadRef.current = false;
       setPicklist(null);
@@ -506,7 +506,7 @@ export default function App() {
     const file = event.dataTransfer.files?.[0];
     if (!file) return;
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      setPdfError('Please drop a valid Unicommerce picklist PDF (.pdf).');
+      setPdfError('Please drop a valid PDF file (.pdf).');
       return;
     }
     void loadPicklistFromSource(file);
@@ -714,8 +714,8 @@ export default function App() {
     } catch (err: unknown) {
       setShareError(
         err instanceof Error
-          ? 'Could not save shareable picklist link. Please try again.'
-          : 'Could not save shareable picklist link.',
+          ? 'Could not save shareable link. Please try again.'
+          : 'Could not save shareable link.',
       );
       return null;
     } finally {
@@ -970,7 +970,7 @@ export default function App() {
       const loaded = await loadSharedPicklistById(item.id);
       if (!loaded) {
         setHistory((prev) => prev.filter((h) => h.id !== item.id));
-        setPdfError('This picklist has expired or was removed.');
+        setPdfError('This saved sheet has expired or was removed.');
         return;
       }
       hasFreshUploadRef.current = false;
@@ -982,10 +982,10 @@ export default function App() {
       });
       setMatchResults(loaded.matchResults);
       setActiveSavedPicklist(loaded.summary);
-      setSelectionMode('manual');
-      setSelectedRowIds(loaded.rows[0] ? new Set([loaded.rows[0].rowId]) : new Set());
+      setSelectionMode('all');
+      setSelectedRowIds(new Set(loaded.rows.map((row) => row.rowId)));
     } catch {
-      setPdfError('Unable to load saved picklist from history.');
+      setPdfError('Unable to load saved sheet from history.');
     } finally {
       setIsParsingPdf(false);
     }
@@ -998,15 +998,15 @@ export default function App() {
       const remaining = history.filter((h) => h.id !== item.id);
       setHistory(remaining);
 
-      // Clear displayed SKUs whenever the deleted picklist was open OR all picklists are now deleted
+      // Clear displayed SKUs whenever the deleted batch was open OR all batches are now deleted
       if (activeSavedPicklist?.id === item.id || remaining.length === 0) {
         clearCurrentPicklist();
       } else {
         clearLocalWorkspaceSnapshot(item.id);
       }
     } catch (err) {
-      console.error('Failed to delete picklist:', err);
-      setShareError('Unable to delete picklist. Please try again.');
+      console.error('Failed to delete saved batch:', err);
+      setShareError('Unable to delete item. Please try again.');
     } finally {
       setDeletingHistoryId(null);
     }
@@ -1090,10 +1090,10 @@ export default function App() {
           >
             <img
               src="/logo.png"
-              alt="Picklist SKU Matcher logo"
+              alt="PickVision logo"
               className="h-8 w-8 shrink-0 object-contain"
             />
-            <span>Picklist SKU Matcher</span>
+            <span>PickVision</span>
           </a>
 
           {/* Zone 2: Clean single-line navigation links */}
@@ -1108,13 +1108,13 @@ export default function App() {
               Upload PDF
             </a>
             <a
-              href="#picklist-view"
+              href="#sku-table"
               className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
             >
-              Picklist Table
+              SKU Table
             </a>
             <a
-              href="#picklist-history"
+              href="#recent-history"
               className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
             >
               History
@@ -1147,12 +1147,11 @@ export default function App() {
         <section className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1.5">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 text-balance">
-              Picklist Image Matcher
+              PickVision
             </h1>
             <p className="max-w-3xl text-sm text-slate-600 leading-relaxed">
-              Upload your Unicommerce picklist PDF, choose Manual Select or Select All beside the
-              filter, match exact product images from Google Drive, and copy a 48-hour link openable
-              on any phone.
+              Upload your SKU sheet PDF, choose Manual Select or Select All beside the filter, match
+              exact product images from Google Drive, and share a 48-hour mobile link.
             </p>
           </div>
 
@@ -1172,13 +1171,13 @@ export default function App() {
           </div>
         )}
 
-        {/* Picklist PDF Upload */}
+        {/* Single PDF Upload Section */}
         <section
-          aria-label="Upload Unicommerce picklist PDF"
+          aria-label="Upload SKU PDF"
           className="rounded-lg border border-slate-200 bg-slate-50/50 p-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <h2 className="text-sm font-semibold text-slate-900">Unicommerce Picklist PDF</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Upload SKU PDF</h2>
           </div>
 
           <div
@@ -1197,7 +1196,7 @@ export default function App() {
                 fileInputRef.current?.click();
               }
             }}
-            className={`mt-4 flex flex-col items-center justify-center rounded-md border border-dashed px-4 py-6 text-center transition-colors cursor-pointer ${
+            className={`mt-4 flex flex-col items-center justify-center rounded-md border border-dashed px-4 py-7 text-center transition-colors cursor-pointer ${
               isDraggingFile
                 ? 'border-blue-600 bg-blue-50/60'
                 : 'border-slate-300 bg-white hover:border-slate-400 hover:bg-slate-50/60'
@@ -1213,13 +1212,13 @@ export default function App() {
             {isParsingPdf ? (
               <div className="flex flex-col items-center gap-2">
                 <Loader2 className="h-5 w-5 animate-spin text-blue-700" aria-hidden="true" />
-                <span className="text-sm font-medium text-slate-800">Reading picklist PDF…</span>
+                <span className="text-sm font-medium text-slate-800">Reading PDF…</span>
               </div>
             ) : (
               <>
                 <Upload className="h-5 w-5 text-slate-500" aria-hidden="true" />
                 <p className="mt-2 text-sm font-medium text-slate-900">
-                  Drop your Unicommerce picklist PDF here, or click to browse
+                  Drop your SKU sheet PDF here, or click to browse
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   Reads S.No., SKU, Item Name, Brand, and Qty columns locally in your browser
@@ -1241,7 +1240,7 @@ export default function App() {
                   <span className="font-medium text-slate-900">{picklist.fileName}</span>
                   {picklist.pdfCreatedAt && (
                     <span
-                      title="Exact picklist creation date and time from PDF metadata"
+                      title="Exact PDF creation date and time from file metadata"
                       className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-0.5 text-xs text-slate-700 whitespace-nowrap"
                     >
                       <CalendarClock
@@ -1288,15 +1287,15 @@ export default function App() {
                 </div>
               </div>
             ) : (
-              <p className="text-xs text-slate-500">No picklist uploaded yet.</p>
+              <p className="text-xs text-slate-500">No PDF uploaded yet.</p>
             )}
           </div>
         </section>
 
-        {/* Shareable Final Picklist Link Bar (appears once images are matched) */}
+        {/* Shareable Mobile Link Bar (appears once images are matched) */}
         {picklist && hasAnyMatches && (
           <section
-            aria-label="Share final picklist link"
+            aria-label="Shareable mobile link"
             className="rounded-lg border border-slate-200 bg-white p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1304,7 +1303,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Link2 className="h-4 w-4 text-blue-700 shrink-0" aria-hidden="true" />
                   <h2 className="text-sm font-semibold text-slate-900">
-                    Final Picklist Share Link (Open on Any Phone)
+                    Shareable Mobile Link (Open on Any Phone)
                   </h2>
                   {activeSavedPicklist && (
                     <>
@@ -1405,9 +1404,9 @@ export default function App() {
           </div>
         )}
 
-        {/* Uploaded Picklist Table or Clean Empty State */}
-        <div id="picklist-view">
-          {picklist ? (
+        {/* SKU Matching Table (shown once a PDF is uploaded — no duplicate upload card) */}
+        {picklist && (
+          <div id="sku-table">
             <PicklistTable
               fileName={picklist.fileName}
               pdfCreatedAt={picklist.pdfCreatedAt}
@@ -1430,31 +1429,10 @@ export default function App() {
               onOpenFullImage={handleOpenFullImage}
               onThumbnailFallback={handleThumbnailFallback}
             />
-          ) : (
-            <section className="rounded-lg border border-slate-200 bg-slate-50/40 px-6 py-14 text-center">
-              <FileText className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" />
-              <h2 className="mt-3 text-base font-semibold text-slate-900">
-                Upload a Unicommerce picklist PDF to begin
-              </h2>
-              <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-600">
-                Once uploaded, select specific SKUs manually or choose Select All, then click Match
-                Selected SKU to fetch exact images and get a 48-hour shareable phone link.
-              </p>
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex h-10 items-center gap-2 rounded-md bg-blue-700 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-800 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Upload className="h-4 w-4" aria-hidden="true" />
-                  Upload Picklist PDF
-                </button>
-              </div>
-            </section>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* Last Picklist & 48-Hour History Panel */}
+        {/* 48-Hour History Panel */}
         <PicklistHistoryPanel
           history={history}
           activePicklistId={activeSavedPicklist?.id ?? null}
@@ -1492,8 +1470,8 @@ export default function App() {
             <div className="space-y-1">
               <dt className="font-semibold text-slate-800">48-Hour Link &amp; History</dt>
               <dd className="text-slate-600 leading-relaxed">
-                Saved picklists stay available across page refreshes and on shared phone links for
-                48 hours, or until you manually delete them.
+                Saved batches stay available across page refreshes and on shared phone links for 48
+                hours, or until you manually delete them.
               </dd>
             </div>
             <div className="space-y-1">
@@ -1507,12 +1485,12 @@ export default function App() {
         </section>
       </main>
 
-      {/* Confirmation dialog for deleting active picklist from the Share Bar */}
+      {/* Confirmation dialog for deleting active batch from the Share Bar */}
       {confirmRemoveActive && activeSavedPicklist && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Confirm delete active picklist"
+          aria-label="Confirm delete saved batch"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4"
           onClick={(event) => {
             if (event.target === event.currentTarget) setConfirmRemoveActive(false);
@@ -1520,7 +1498,7 @@ export default function App() {
         >
           <div className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-5 shadow-xl space-y-4">
             <div className="space-y-1.5">
-              <h3 className="text-sm font-semibold text-slate-900">Delete this picklist?</h3>
+              <h3 className="text-sm font-semibold text-slate-900">Delete this saved batch?</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 This will remove{' '}
                 <strong className="font-medium text-slate-900">
@@ -1546,7 +1524,7 @@ export default function App() {
                 }}
                 className="inline-flex h-9 items-center rounded-md bg-red-600 px-3.5 text-xs font-medium text-white hover:bg-red-700 cursor-pointer"
               >
-                Delete Picklist
+                Delete
               </button>
             </div>
           </div>

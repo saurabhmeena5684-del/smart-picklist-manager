@@ -55,7 +55,7 @@ export function SharedPicklistView({ shareId, onBackToWorkspace }: SharedPicklis
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setLoadError(err instanceof Error ? err.message : 'Unable to load shared picklist.');
+        setLoadError(err instanceof Error ? err.message : 'Unable to load shared sheet.');
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -97,7 +97,7 @@ export function SharedPicklistView({ shareId, onBackToWorkspace }: SharedPicklis
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-white px-6 py-12 text-center">
         <Loader2 className="h-7 w-7 animate-spin text-blue-700" aria-hidden="true" />
-        <p className="mt-3 text-sm font-medium text-slate-800">Loading shared picklist…</p>
+        <p className="mt-3 text-sm font-medium text-slate-800">Loading shared sheet…</p>
       </div>
     );
   }
@@ -109,11 +109,11 @@ export function SharedPicklistView({ shareId, onBackToWorkspace }: SharedPicklis
           <AlertCircle className="mx-auto h-7 w-7 text-red-600" aria-hidden="true" />
           <div className="space-y-1.5">
             <h1 className="text-base font-semibold text-slate-900">
-              {notFoundOrExpired ? 'Picklist Link Expired or Removed' : 'Unable to Load Picklist'}
+              {notFoundOrExpired ? 'Share Link Expired or Removed' : 'Unable to Load Sheet'}
             </h1>
             <p className="text-xs text-slate-600 leading-relaxed">
               {notFoundOrExpired
-                ? 'This shared picklist link is no longer active. Shared picklists automatically expire after 48 hours or when manually deleted.'
+                ? 'This shared link is no longer active. Shared links automatically expire after 48 hours or when manually deleted.'
                 : loadError}
             </p>
           </div>
@@ -144,17 +144,23 @@ export function SharedPicklistView({ shareId, onBackToWorkspace }: SharedPicklis
           <div className="flex min-w-0 flex-1 items-start sm:items-center gap-2.5">
             <img
               src="/logo.png"
-              alt="Picklist SKU Matcher logo"
+              alt="PickVision logo"
               className="mt-0.5 sm:mt-0 h-8 w-8 shrink-0 object-contain"
             />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold tracking-tight text-blue-700 whitespace-nowrap">
+                  PickVision
+                </span>
+                <span className="text-slate-300" aria-hidden="true">
+                  ·
+                </span>
                 <h1 className="truncate max-w-full text-sm sm:text-base font-bold tracking-tight text-slate-900">
                   {summary.fileName}
                 </h1>
                 {picklistCreatedDisplay && (
                   <div
-                    title="Picklist creation date and exact time"
+                    title="PDF creation date and exact time"
                     className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] sm:text-xs text-slate-700 whitespace-nowrap"
                   >
                     <CalendarClock
@@ -208,7 +214,7 @@ export function SharedPicklistView({ shareId, onBackToWorkspace }: SharedPicklis
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder="Search SKU, brand, or S.No."
-              aria-label="Search shared picklist"
+              aria-label="Search SKUs"
               className="h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
             />
           </div>

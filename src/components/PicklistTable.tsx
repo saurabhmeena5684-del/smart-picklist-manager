@@ -85,10 +85,10 @@ export function PicklistTable({
 
   return (
     <section
-      aria-label="Uploaded picklist table"
+      aria-label="Uploaded SKU table"
       className="border border-slate-200 rounded-lg bg-white overflow-hidden"
     >
-      {/* Table toolbar: Picklist Name + Created Date/Time Box + Selection + Filter + Match */}
+      {/* Table toolbar: Sheet Name + Created Date/Time Box + Selection + Filter + Match */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0">
           <h2 className="truncate max-w-[260px] sm:max-w-xs text-sm font-semibold text-slate-900" title={fileName}>
@@ -96,7 +96,7 @@ export function PicklistTable({
           </h2>
           {pdfCreatedAt && (
             <div
-              title="Exact PDF picklist creation date and time from file metadata"
+              title="Exact PDF creation date and time from file metadata"
               className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 whitespace-nowrap"
             >
               <CalendarClock className="h-3.5 w-3.5 text-blue-700 shrink-0" aria-hidden="true" />
@@ -174,7 +174,7 @@ export function PicklistTable({
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder="Filter SKU, brand, or S.No."
-              aria-label="Filter picklist rows"
+              aria-label="Filter SKU rows"
               className="h-9 w-52 rounded-md border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
             />
           </div>
@@ -291,7 +291,7 @@ export function PicklistTable({
             {filteredRows.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-6 py-10 text-center text-sm text-slate-500">
-                  No picklist rows match &ldquo;{searchQuery}&rdquo;.
+                  No rows match &ldquo;{searchQuery}&rdquo;.
                 </td>
               </tr>
             ) : (

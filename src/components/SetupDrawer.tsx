@@ -425,9 +425,8 @@ export function SetupDrawer({
                 Public Website URL (For Phone Links)
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Phone share links automatically use your live public website (default:{' '}
-                <span className="font-mono text-slate-700">smart-picklist-manager.vercel.app</span>
-                ). Only fill this in if you move to a different custom domain.
+                Phone share links automatically use your live public website. Only enter a custom
+                domain below if you move to a different host.
               </p>
             </div>
 
@@ -451,7 +450,7 @@ export function SetupDrawer({
                     setDraftPublicUrl(event.target.value);
                     setSavedPublicFeedback(false);
                   }}
-                  placeholder="https://smart-picklist-manager.vercel.app"
+                  placeholder="https://your-domain.com"
                   className="h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                 />
               </div>

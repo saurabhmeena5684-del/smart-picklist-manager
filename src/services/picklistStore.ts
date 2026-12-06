@@ -238,7 +238,7 @@ export async function createSharedPicklist(params: {
   const expiresAtTs = Timestamp.fromMillis(expiresAtMs);
 
   const safeFolderId = sanitizeId(params.folderId, 'default_folder');
-  const safeFileName = (params.picklist.fileName.trim() || 'picklist.pdf').slice(0, 200);
+  const safeFileName = (params.picklist.fileName.trim() || 'sku-sheet.pdf').slice(0, 200);
   const safePdfCreatedAt = params.picklist.pdfCreatedAt?.trim().slice(0, 80) || '';
   const safePageCount = Math.max(1, Math.min(500, Math.round(params.picklist.pageCount || 1)));
 
@@ -370,7 +370,7 @@ export async function listOwnerActivePicklists(ownerId: string): Promise<SavedPi
       const entry: SavedPicklistSummary = {
         id: docSnap.id,
         ownerId: String(data.ownerId || ownerId),
-        fileName: String(data.fileName || 'picklist.pdf'),
+        fileName: String(data.fileName || 'sku-sheet.pdf'),
         pdfCreatedAt,
         pageCount: Number(data.pageCount || 1),
         totalRows: Number(data.totalRows || 0),
@@ -445,7 +445,7 @@ export async function loadSharedPicklistById(
   const summary: SavedPicklistSummary = {
     id: parentSnap.id,
     ownerId: String(data.ownerId || ''),
-    fileName: String(data.fileName || 'picklist.pdf'),
+    fileName: String(data.fileName || 'sku-sheet.pdf'),
     pdfCreatedAt,
     pageCount: Number(data.pageCount || 1),
     totalRows: Number(data.totalRows || 0),

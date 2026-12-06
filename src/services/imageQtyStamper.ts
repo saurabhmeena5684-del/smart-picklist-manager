@@ -299,7 +299,7 @@ export async function downloadStampedImagesAsZip(params: {
   }
 
   const zipBlob = await zip.generateAsync({ type: 'blob' });
-  const safeZipName = `${sanitizeFileSegment(zipFileName.replace(/\.zip$/i, ''), 'picklist_images')}.zip`;
+  const safeZipName = `${sanitizeFileSegment(zipFileName.replace(/\.zip$/i, ''), 'pickvision_images')}.zip`;
   triggerBrowserDownload(zipBlob, safeZipName);
 
   return { downloadedCount, failedSkus };

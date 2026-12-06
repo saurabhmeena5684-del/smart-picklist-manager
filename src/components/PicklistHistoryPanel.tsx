@@ -79,16 +79,14 @@ export function PicklistHistoryPanel({
 
   return (
     <section
-      id="picklist-history"
-      aria-label="Last picklist and 48-hour history"
+      id="recent-history"
+      aria-label="Recent 48-hour history"
       className="rounded-lg border border-slate-200 bg-white overflow-hidden"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5">
         <div className="flex items-center gap-2.5">
           <FolderClock className="h-4 w-4 text-slate-600 shrink-0" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-slate-900">
-            Last Picklist &amp; 48-Hour History
-          </h2>
+          <h2 className="text-sm font-semibold text-slate-900">Recent History (48 Hours)</h2>
           {history.length > 0 && (
             <>
               <span className="text-slate-300" aria-hidden="true">
@@ -117,12 +115,12 @@ export function PicklistHistoryPanel({
       {isLoading ? (
         <div className="flex items-center gap-2 px-5 py-6 text-xs text-slate-600">
           <Loader2 className="h-4 w-4 animate-spin text-blue-700" aria-hidden="true" />
-          <span>Loading your recent picklists…</span>
+          <span>Loading your recent history…</span>
         </div>
       ) : history.length === 0 ? (
         <div className="px-5 py-6 text-xs text-slate-500">
-          No saved picklists yet. Match SKU images on a picklist to automatically save it here for
-          48 hours with a shareable phone link.
+          No saved history yet. Match SKU images on an uploaded PDF to automatically save it here
+          for 48 hours with a shareable phone link.
         </div>
       ) : (
         <ul className="divide-y divide-slate-100">
@@ -246,12 +244,12 @@ export function PicklistHistoryPanel({
         </ul>
       )}
 
-      {/* Confirmation dialog for deleting a single picklist */}
+      {/* Confirmation dialog for deleting a single history item */}
       {confirmDeleteItem && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Confirm delete picklist"
+          aria-label="Confirm delete history item"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4"
           onClick={(event) => {
             if (event.target === event.currentTarget) setConfirmDeleteItem(null);
@@ -259,7 +257,7 @@ export function PicklistHistoryPanel({
         >
           <div className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-5 shadow-xl space-y-4">
             <div className="space-y-1.5">
-              <h3 className="text-sm font-semibold text-slate-900">Remove picklist from history?</h3>
+              <h3 className="text-sm font-semibold text-slate-900">Remove item from history?</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
                 This will permanently remove{' '}
                 <strong className="font-medium text-slate-900">{confirmDeleteItem.fileName}</strong>{' '}
@@ -283,7 +281,7 @@ export function PicklistHistoryPanel({
                 }}
                 className="inline-flex h-9 items-center rounded-md bg-red-600 px-3.5 text-xs font-medium text-white hover:bg-red-700 cursor-pointer"
               >
-                Delete Picklist
+                Delete
               </button>
             </div>
           </div>
@@ -304,10 +302,10 @@ export function PicklistHistoryPanel({
           <div className="w-full max-w-sm rounded-lg border border-slate-200 bg-white p-5 shadow-xl space-y-4">
             <div className="space-y-1.5">
               <h3 className="text-sm font-semibold text-slate-900">
-                Remove all {history.length} picklists from history?
+                Remove all {history.length} items from history?
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Every saved picklist and all active 48-hour phone share links will be permanently
+                Every saved batch and all active 48-hour phone share links will be permanently
                 deleted right away.
               </p>
             </div>
