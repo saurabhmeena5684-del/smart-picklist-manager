@@ -1,19 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertCircle,
   Check,
   ExternalLink,
+  FileSpreadsheet,
   FolderOpen,
   Globe,
   LogOut,
   RefreshCw,
   RotateCcw,
+  Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { DEFAULT_DRIVE_FOLDER_URL, extractDriveFolderId } from '../services/driveMatcher';
 import { GOOGLE_AUTH_AUDIENCE_URL } from '../services/googleAuth';
+import { getSupplierCatalogStats } from '../services/supplierCatalog';
+import type { SupplierCatalog } from '../types/picklist';
 
 interface SetupDrawerProps {
   isOpen: boolean;
@@ -25,6 +30,9 @@ interface SetupDrawerProps {
   onRefreshFolderCache: () => Promise<void> | void;
   isRefreshingFolder?: boolean;
   indexedImageCount: number | null;
+  supplierCatalog: SupplierCatalog | null;
+  onUploadSupplierCsv: (file: File) => Promise<void>;
+  onClearSupplierCatalog: () => Promise<void> | void;
   user: User | null;
   isAuthenticated: boolean;
   isLoggingIn: boolean;
@@ -43,6 +51,9 @@ export function SetupDrawer({
   onRefreshFolderCache,
   isRefreshingFolder = false,
   indexedImageCount,
+  supplierCatalog,
+  onUploadSupplierCsv,
+  onClearSupplierCatalog,
   user,
   isAuthenticated,
   isLoggingIn,
@@ -55,6 +66,10 @@ export function SetupDrawer({
   const [draftPublicUrl, setDraftPublicUrl] = useState(publicAppUrl);
   const [savedPublicFeedback, setSavedPublicFeedback] = useState(false);
   const [refreshedFeedback, setRefreshedFeedback] = useState(false);
+  const [isUploadingCsv, setIsUploadingCsv] = useState(false);
+  const [csvFeedback, setCsvFeedback] = useState<string | null>(null);
+  const [csvError, setCsvError] = useState<string | null>(null);
+  const csvInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -121,6 +136,33 @@ export function SetupDrawer({
     setRefreshedFeedback(true);
     window.setTimeout(() => setRefreshedFeedback(false), 2400);
   };
+
+  const handleSupplierCsvChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.csv') && file.type !== 'text/csv') {
+      setCsvError('Please upload a CSV file (supplier.csv).');
+      setCsvFeedback(null);
+      return;
+    }
+
+    setIsUploadingCsv(true);
+    setCsvError(null);
+    setCsvFeedback(null);
+    try {
+      await onUploadSupplierCsv(file);
+      setCsvFeedback('Saved permanently');
+      window.setTimeout(() => setCsvFeedback(null), 3000);
+    } catch (err: unknown) {
+      setCsvError(err instanceof Error ? err.message : 'Unable to read supplier.csv file.');
+    } finally {
+      setIsUploadingCsv(false);
+    }
+  };
+
+  const supplierStats = getSupplierCatalogStats(supplierCatalog);
 
   return (
     <div
@@ -266,7 +308,117 @@ export function SetupDrawer({
 
           <hr className="border-slate-200" />
 
-          {/* Section 2: Public Website URL for Phone Share Links */}
+          {/* Section 2: Supplier Data CSV (Columns A to D: Sku Code, Category, supplier, Brand) */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">Supplier Data (supplier.csv)</h3>
+              {supplierCatalog && (
+                <span className="text-xs font-medium text-emerald-700">Saved</span>
+              )}
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Upload your <span className="font-mono text-slate-800">supplier.csv</span> file to
+              map every SKU to its Category, Supplier, and Brand for bulk image downloads. Only
+              Columns A to D are read (
+              <span className="font-mono text-slate-800">
+                Sku Code, Category, supplier, Brand
+              </span>
+              ) and data stays saved across page refreshes.
+            </p>
+
+            <input
+              ref={csvInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              onChange={(event) => void handleSupplierCsvChange(event)}
+              className="hidden"
+            />
+
+            {supplierCatalog ? (
+              <div className="space-y-3 rounded-md border border-slate-200 bg-slate-50/70 p-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                      <FileSpreadsheet className="h-4 w-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{supplierCatalog.fileName}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
+                      <span className="font-mono tabular-nums font-medium text-slate-900">
+                        {supplierCatalog.totalRows} SKUs
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums">
+                        {supplierStats.categoriesCount} categories
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums">
+                        {supplierStats.suppliersCount} suppliers
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Saved locally — stays active across refreshes until you replace or remove it.
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => csvInputRef.current?.click()}
+                    disabled={isUploadingCsv}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    {isUploadingCsv ? 'Reading CSV…' : 'Replace supplier.csv'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void onClearSupplierCatalog()}
+                    disabled={isUploadingCsv}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-red-700 hover:border-red-200 hover:bg-red-50 cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Remove
+                  </button>
+                  {csvFeedback && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      {csvFeedback}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => csvInputRef.current?.click()}
+                  disabled={isUploadingCsv}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-blue-700 px-3.5 text-xs font-medium text-white transition-colors hover:bg-blue-800 cursor-pointer disabled:opacity-50"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  {isUploadingCsv ? 'Reading CSV…' : 'Upload supplier.csv'}
+                </button>
+                {csvFeedback && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    {csvFeedback}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {csvError && (
+              <div className="flex items-start gap-2 text-xs text-red-700">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{csvError}</span>
+              </div>
+            )}
+          </section>
+
+          <hr className="border-slate-200" />
+
+          {/* Section 3: Public Website URL for Phone Share Links */}
           <section className="space-y-3">
             <div className="space-y-1">
               <h3 className="text-sm font-semibold text-slate-900">

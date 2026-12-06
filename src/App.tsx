@@ -31,6 +31,7 @@ import { FullResolutionModal } from './components/FullResolutionModal';
 import { SetupDrawer } from './components/SetupDrawer';
 import { PicklistHistoryPanel } from './components/PicklistHistoryPanel';
 import { SharedPicklistView } from './components/SharedPicklistView';
+import { BulkDownloadModal } from './components/BulkDownloadModal';
 import {
   clearAccessToken,
   getAccessToken,
@@ -67,12 +68,20 @@ import {
   savePublicAppUrl,
   updateSharedPicklistMatches,
 } from './services/picklistStore';
+import {
+  clearSupplierCatalog,
+  loadSupplierCatalogAsync,
+  loadSupplierCatalogSync,
+  parseSupplierCsvText,
+  saveSupplierCatalog,
+} from './services/supplierCatalog';
 import type {
   ParsedPicklist,
   PicklistRow,
   SavedPicklistSummary,
   SelectionMode,
   SkuMatchResult,
+  SupplierCatalog,
 } from './types/picklist';
 
 const DRIVE_FOLDER_STORAGE_KEY = 'picklist_drive_folder_url';
@@ -110,14 +119,18 @@ export default function App() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  // Google Drive folder & public share URL configuration (persisted via Setup drawer)
+  // Google Drive folder, public share URL, and persistent supplier.csv catalog
   const [folderInput, setFolderInput] = useState<string>(loadSavedFolderUrl);
   const [publicAppUrl, setPublicAppUrl] = useState<string>(getSavedPublicAppUrl);
   const [isSetupOpen, setIsSetupOpen] = useState(false);
+  const [isDownloadsOpen, setIsDownloadsOpen] = useState(false);
   const [isRefreshingFolder, setIsRefreshingFolder] = useState(false);
   const folderId = extractDriveFolderId(folderInput);
   const [indexedImageCount, setIndexedImageCount] = useState<number | null>(() =>
     getCachedDriveFolderCount(extractDriveFolderId(loadSavedFolderUrl())),
+  );
+  const [supplierCatalog, setSupplierCatalog] = useState<SupplierCatalog | null>(() =>
+    loadSupplierCatalogSync(),
   );
 
   // Picklist PDF + active saved snapshot (restored only for saved 48h picklists)
@@ -312,6 +325,36 @@ export default function App() {
       cancelled = true;
     };
   }, [folderId, sharedRouteId]);
+
+  // Hydrate persistent supplier.csv catalog from IndexedDB on mount (supports large CSVs across refreshes)
+  useEffect(() => {
+    let cancelled = false;
+    void loadSupplierCatalogAsync().then((loaded) => {
+      if (!cancelled && loaded) {
+        setSupplierCatalog(loaded);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleUploadSupplierCsv = async (file: File) => {
+    const text = await file.text();
+    const parsed = parseSupplierCsvText(text, file.name);
+    if (parsed.totalRows === 0) {
+      throw new Error(
+        'No valid SKU rows found in this CSV. Ensure Columns A to D contain Sku Code, Category, supplier, Brand.',
+      );
+    }
+    await saveSupplierCatalog(parsed);
+    setSupplierCatalog(parsed);
+  };
+
+  const handleClearSupplierCatalog = async () => {
+    await clearSupplierCatalog();
+    setSupplierCatalog(null);
+  };
 
   const handleGoogleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
     setIsLoggingIn(true);
@@ -1368,6 +1411,7 @@ export default function App() {
               selectedRowIds={selectedRowIds}
               selectionMode={selectionMode}
               matchResults={matchResults}
+              matchedCount={matchSummary.matched}
               isMatching={isMatching}
               hasValidFolder={Boolean(folderId)}
               onSelectModeManual={handleSelectModeManual}
@@ -1377,6 +1421,7 @@ export default function App() {
               onToggleVisibleRows={handleToggleVisibleRows}
               onMatchSelected={handleMatchSelected}
               onMatchSingleRow={handleMatchSingleRow}
+              onOpenDownloads={() => setIsDownloadsOpen(true)}
               onOpenFullImage={handleOpenFullImage}
               onThumbnailFallback={handleThumbnailFallback}
             />
@@ -1503,7 +1548,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Setup Drawer (Google Drive Folder + Public URL + Account) */}
+      {/* Setup Drawer (Google Drive Folder + Supplier CSV + Public URL + Account) */}
       <SetupDrawer
         isOpen={isSetupOpen}
         onClose={() => setIsSetupOpen(false)}
@@ -1514,6 +1559,9 @@ export default function App() {
         onRefreshFolderCache={handleRefreshFolderCache}
         isRefreshingFolder={isRefreshingFolder}
         indexedImageCount={indexedImageCount}
+        supplierCatalog={supplierCatalog}
+        onUploadSupplierCsv={handleUploadSupplierCsv}
+        onClearSupplierCatalog={handleClearSupplierCatalog}
         user={user}
         isAuthenticated={isSignedIn}
         isLoggingIn={isLoggingIn}
@@ -1521,6 +1569,21 @@ export default function App() {
         onSignIn={() => void handleGoogleSignIn()}
         onSignOut={() => void handleSignOut()}
       />
+
+      {/* Bulk Download Stamped SKU Images Modal */}
+      {picklist && (
+        <BulkDownloadModal
+          isOpen={isDownloadsOpen}
+          onClose={() => setIsDownloadsOpen(false)}
+          picklistFileName={picklist.fileName}
+          pdfCreatedAt={picklist.pdfCreatedAt}
+          rows={picklist.rows}
+          matchResults={matchResults}
+          supplierCatalog={supplierCatalog}
+          accessToken={accessToken ?? getAccessToken()}
+          onOpenSetup={() => setIsSetupOpen(true)}
+        />
+      )}
 
       {/* Full-Resolution Original Image Modal */}
       <FullResolutionModal

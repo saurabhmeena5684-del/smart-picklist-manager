@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, CalendarClock, Expand, ImageOff, Loader2, Search } from 'lucide-react';
+import { AlertCircle, CalendarClock, Download, Expand, ImageOff, Loader2, Search } from 'lucide-react';
 import type { PicklistRow, SelectionMode, SkuMatchResult } from '../types/picklist';
 
 interface PicklistTableProps {
@@ -10,6 +10,7 @@ interface PicklistTableProps {
   selectedRowIds: Set<string>;
   selectionMode: SelectionMode;
   matchResults: Record<string, SkuMatchResult>;
+  matchedCount: number;
   isMatching: boolean;
   hasValidFolder: boolean;
   onSelectModeManual: () => void;
@@ -19,6 +20,7 @@ interface PicklistTableProps {
   onToggleVisibleRows: (visibleRowIds: string[], selectAllVisible: boolean) => void;
   onMatchSelected: () => void;
   onMatchSingleRow: (row: PicklistRow) => void;
+  onOpenDownloads: () => void;
   onOpenFullImage: (rowId: string) => void;
   onThumbnailFallback: (rowId: string) => void;
 }
@@ -31,6 +33,7 @@ export function PicklistTable({
   selectedRowIds,
   selectionMode,
   matchResults,
+  matchedCount,
   isMatching,
   hasValidFolder,
   onSelectModeManual,
@@ -40,6 +43,7 @@ export function PicklistTable({
   onToggleVisibleRows,
   onMatchSelected,
   onMatchSingleRow,
+  onOpenDownloads,
   onOpenFullImage,
   onThumbnailFallback,
 }: PicklistTableProps) {
@@ -226,6 +230,19 @@ export function PicklistTable({
               matchButtonLabel
             )}
           </button>
+
+          {/* Bulk Downloads button right beside Match Selected SKUs once images are matched */}
+          {matchedCount > 0 && (
+            <button
+              type="button"
+              onClick={onOpenDownloads}
+              disabled={isMatching}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Downloads ({matchedCount})
+            </button>
+          )}
         </div>
       </div>
 

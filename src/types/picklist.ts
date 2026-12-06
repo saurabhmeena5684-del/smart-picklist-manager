@@ -93,3 +93,26 @@ export interface LoadedPicklistSnapshot {
   rows: PicklistRow[];
   matchResults: Record<string, SkuMatchResult>;
 }
+
+export interface SupplierCatalogEntry {
+  sku: string;
+  category: string;
+  supplier: string;
+  brand: string;
+}
+
+export interface SupplierCatalog {
+  fileName: string;
+  uploadedAtMs: number;
+  totalRows: number;
+  entries: SupplierCatalogEntry[];
+  /** Lookup map keyed by normalized lowercase trimmed SKU */
+  bySkuKey: Record<string, SupplierCatalogEntry>;
+}
+
+export interface ResolvedSkuMeta {
+  category: string;
+  supplier: string;
+  brand: string;
+  source: 'csv' | 'pattern' | 'fallback';
+}
