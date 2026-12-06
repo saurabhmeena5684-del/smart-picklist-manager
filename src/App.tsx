@@ -1083,12 +1083,17 @@ export default function App() {
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-8 px-6 py-3.5">
-          {/* Zone 1: Single-line brand wordmark */}
+          {/* Zone 1: Brand logo + single-line wordmark */}
           <a
             href="#workspace"
-            className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
-            Picklist SKU Matcher
+            <img
+              src="/logo.png"
+              alt="Picklist SKU Matcher logo"
+              className="h-8 w-8 shrink-0 object-contain"
+            />
+            <span>Picklist SKU Matcher</span>
           </a>
 
           {/* Zone 2: Clean single-line navigation links */}
