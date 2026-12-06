@@ -17,6 +17,11 @@
           "maxLength": 200,
           "description": "Original filename of the uploaded Unicommerce picklist PDF."
         },
+        "pdfCreatedAt": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Exact creation date and time extracted from the uploaded PDF document metadata."
+        },
         "pageCount": {
           "type": "integer",
           "description": "Number of pages parsed from the PDF (1 to 500)."

@@ -12,6 +12,8 @@ export interface ParsedPicklist {
   fileName: string;
   pageCount: number;
   rows: PicklistRow[];
+  /** Exact creation date & time extracted from the PDF document metadata */
+  pdfCreatedAt?: string;
 }
 
 export interface DriveFileMetadata {
@@ -75,6 +77,7 @@ export interface SavedPicklistSummary {
   id: string;
   ownerId: string;
   fileName: string;
+  pdfCreatedAt?: string;
   pageCount: number;
   totalRows: number;
   chunkCount: number;

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  CalendarClock,
   Check,
   Clock,
   Copy,
@@ -8,7 +9,11 @@ import {
   Loader2,
   Trash2,
 } from 'lucide-react';
-import { buildShareUrl, formatTimeRemaining } from '../services/picklistStore';
+import {
+  buildShareUrl,
+  formatExactDateTime,
+  formatTimeRemaining,
+} from '../services/picklistStore';
 import type { SavedPicklistSummary } from '../types/picklist';
 
 interface PicklistHistoryPanelProps {
@@ -134,9 +139,16 @@ export function PicklistHistoryPanel({
                 }`}
               >
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="truncate text-sm font-medium text-slate-900">
                       {item.fileName}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                      <CalendarClock
+                        className="h-3 w-3 text-blue-700 shrink-0"
+                        aria-hidden="true"
+                      />
+                      {item.pdfCreatedAt || formatExactDateTime(item.createdAtMs)}
                     </span>
                     {idx === 0 && (
                       <span className="text-xs font-medium text-blue-700">· Last created</span>
@@ -147,7 +159,7 @@ export function PicklistHistoryPanel({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
-                    <span>{formatCreatedAt(item.createdAtMs)}</span>
+                    <span>Saved {formatCreatedAt(item.createdAtMs)}</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">{item.totalRows} SKUs</span>
                     <span aria-hidden="true">·</span>

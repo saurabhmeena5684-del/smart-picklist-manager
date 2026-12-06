@@ -51,6 +51,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId',
           'fileName',
+          'pdfCreatedAt',
           'pageCount',
           'totalRows',
           'chunkCount',
@@ -67,6 +68,7 @@ service cloud.firestore {
         && data.fileName is string
         && data.fileName.size() >= 1
         && data.fileName.size() <= 200
+        && (!('pdfCreatedAt' in data) || (data.pdfCreatedAt is string && data.pdfCreatedAt.size() <= 80))
         && data.pageCount is int
         && data.pageCount >= 1
         && data.pageCount <= 500

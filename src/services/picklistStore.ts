@@ -239,24 +239,30 @@ export async function createSharedPicklist(params: {
 
   const safeFolderId = sanitizeId(params.folderId, 'default_folder');
   const safeFileName = (params.picklist.fileName.trim() || 'picklist.pdf').slice(0, 200);
+  const safePdfCreatedAt = params.picklist.pdfCreatedAt?.trim().slice(0, 80) || '';
   const safePageCount = Math.max(1, Math.min(500, Math.round(params.picklist.pageCount || 1)));
 
   const parentPath = `picklists/${picklistId}`;
   const parentRef = doc(db, 'picklists', picklistId);
 
+  const parentPayload: Record<string, unknown> = {
+    ownerId: params.ownerId,
+    fileName: safeFileName,
+    pageCount: safePageCount,
+    totalRows: items.length,
+    chunkCount,
+    matchedCount,
+    notFoundCount,
+    folderId: safeFolderId,
+    createdAt: serverTimestamp(),
+    expiresAt: expiresAtTs,
+  };
+  if (safePdfCreatedAt) {
+    parentPayload.pdfCreatedAt = safePdfCreatedAt;
+  }
+
   try {
-    await setDoc(parentRef, {
-      ownerId: params.ownerId,
-      fileName: safeFileName,
-      pageCount: safePageCount,
-      totalRows: items.length,
-      chunkCount,
-      matchedCount,
-      notFoundCount,
-      folderId: safeFolderId,
-      createdAt: serverTimestamp(),
-      expiresAt: expiresAtTs,
-    });
+    await setDoc(parentRef, parentPayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, parentPath);
   }
@@ -285,6 +291,7 @@ export async function createSharedPicklist(params: {
     id: picklistId,
     ownerId: params.ownerId,
     fileName: safeFileName,
+    pdfCreatedAt: safePdfCreatedAt || undefined,
     pageCount: safePageCount,
     totalRows: items.length,
     chunkCount,
@@ -356,10 +363,15 @@ export async function listOwnerActivePicklists(ownerId: string): Promise<SavedPi
       const data = docSnap.data();
       const createdAtMs = toMillis(data.createdAt, now);
       const expiresAtMs = toMillis(data.expiresAt, createdAtMs + PICKLIST_TTL_MS);
+      const pdfCreatedAt =
+        typeof data.pdfCreatedAt === 'string' && data.pdfCreatedAt.trim()
+          ? data.pdfCreatedAt.trim()
+          : undefined;
       const entry: SavedPicklistSummary = {
         id: docSnap.id,
         ownerId: String(data.ownerId || ownerId),
         fileName: String(data.fileName || 'picklist.pdf'),
+        pdfCreatedAt,
         pageCount: Number(data.pageCount || 1),
         totalRows: Number(data.totalRows || 0),
         chunkCount: Number(data.chunkCount || 1),
@@ -426,10 +438,15 @@ export async function loadSharedPicklistById(
   }
 
   const chunkCount = Math.max(1, Math.min(MAX_CHUNKS, Number(data.chunkCount || 1)));
+  const pdfCreatedAt =
+    typeof data.pdfCreatedAt === 'string' && data.pdfCreatedAt.trim()
+      ? data.pdfCreatedAt.trim()
+      : undefined;
   const summary: SavedPicklistSummary = {
     id: parentSnap.id,
     ownerId: String(data.ownerId || ''),
     fileName: String(data.fileName || 'picklist.pdf'),
+    pdfCreatedAt,
     pageCount: Number(data.pageCount || 1),
     totalRows: Number(data.totalRows || 0),
     chunkCount,
@@ -503,6 +520,7 @@ export async function deleteSharedPicklist(picklistId: string, chunkCount: numbe
 interface LocalWorkspaceCache {
   savedPicklist: SavedPicklistSummary | null;
   fileName: string;
+  pdfCreatedAt?: string;
   pageCount: number;
   items: StoredPicklistItem[];
   savedAtMs: number;
@@ -526,6 +544,7 @@ export function saveLocalWorkspaceSnapshot(params: {
     const payload: LocalWorkspaceCache = {
       savedPicklist: params.savedPicklist,
       fileName: params.picklist.fileName,
+      pdfCreatedAt: params.picklist.pdfCreatedAt ?? params.savedPicklist.pdfCreatedAt,
       pageCount: params.picklist.pageCount,
       items,
       savedAtMs: now,
@@ -561,10 +580,12 @@ export function loadLocalWorkspaceSnapshot(): {
       return null;
     }
     const { rows, matchResults } = hydrateFromStoredItems(parsed.items);
+    const pdfCreatedAt = parsed.pdfCreatedAt ?? parsed.savedPicklist.pdfCreatedAt;
     return {
       savedPicklist: parsed.savedPicklist,
       picklist: {
         fileName: parsed.fileName,
+        pdfCreatedAt,
         pageCount: parsed.pageCount,
         rows,
       },
@@ -664,4 +685,33 @@ export function formatTimeRemaining(expiresAtMs: number, nowMs = Date.now()): st
     return `${hours}h ${minutes}m left`;
   }
   return `${Math.max(1, minutes)}m left`;
+}
+
+export function formatExactDateTime(ms: number): string {
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return '';
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mmm = months[date.getMonth()] ?? 'Jan';
+  const yyyy = date.getFullYear();
+  const h24 = date.getHours();
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const hh = String(h12).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const ss = String(date.getSeconds()).padStart(2, '0');
+  return `${dd} ${mmm} ${yyyy}, ${hh}:${mm}:${ss} ${ampm}`;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  CalendarClock,
   Clock,
   Expand,
   ImageOff,
@@ -13,7 +14,11 @@ import {
   getPublicDriveThumbnailFallbackUrl,
   getPublicDriveThumbnailUrl,
 } from '../services/driveMatcher';
-import { formatTimeRemaining, loadSharedPicklistById } from '../services/picklistStore';
+import {
+  formatExactDateTime,
+  formatTimeRemaining,
+  loadSharedPicklistById,
+} from '../services/picklistStore';
 import { FullResolutionModal } from './FullResolutionModal';
 import type { LoadedPicklistSnapshot, SkuMatchResult } from '../types/picklist';
 
@@ -128,17 +133,35 @@ export function SharedPicklistView({ shareId, onBackToWorkspace }: SharedPicklis
   }
 
   const { summary } = snapshot;
+  const picklistCreatedDisplay =
+    summary.pdfCreatedAt || formatExactDateTime(summary.createdAtMs);
 
   return (
     <div className="min-h-screen bg-slate-50/40 text-slate-900">
       {/* Compact mobile-friendly sticky header */}
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 sm:px-6 py-3">
-          <div className="min-w-0">
-            <h1 className="truncate text-sm sm:text-base font-bold tracking-tight text-slate-900">
-              {summary.fileName}
-            </h1>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+        <div className="mx-auto flex max-w-4xl items-start sm:items-center justify-between gap-3 px-4 sm:px-6 py-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate max-w-full text-sm sm:text-base font-bold tracking-tight text-slate-900">
+                {summary.fileName}
+              </h1>
+              {picklistCreatedDisplay && (
+                <div
+                  title="Picklist creation date and exact time"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] sm:text-xs text-slate-700 whitespace-nowrap"
+                >
+                  <CalendarClock
+                    className="h-3.5 w-3.5 text-blue-700 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="font-mono tabular-nums font-medium text-slate-900">
+                    {picklistCreatedDisplay}
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
               <span className="font-mono tabular-nums">{summary.totalRows} SKUs</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums text-emerald-700 font-medium">

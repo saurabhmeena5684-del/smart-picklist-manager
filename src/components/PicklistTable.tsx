@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, Expand, ImageOff, Loader2, Search } from 'lucide-react';
+import { AlertCircle, CalendarClock, Expand, ImageOff, Loader2, Search } from 'lucide-react';
 import type { PicklistRow, SelectionMode, SkuMatchResult } from '../types/picklist';
 
 interface PicklistTableProps {
+  fileName: string;
+  pdfCreatedAt?: string;
   rows: PicklistRow[];
   pageCount: number;
   selectedRowIds: Set<string>;
@@ -22,6 +24,8 @@ interface PicklistTableProps {
 }
 
 export function PicklistTable({
+  fileName,
+  pdfCreatedAt,
   rows,
   pageCount,
   selectedRowIds,
@@ -80,10 +84,24 @@ export function PicklistTable({
       aria-label="Uploaded picklist table"
       className="border border-slate-200 rounded-lg bg-white overflow-hidden"
     >
-      {/* Table toolbar: Filter + Manual Select / Full Selection + Match Selected SKU */}
+      {/* Table toolbar: Picklist Name + Created Date/Time Box + Selection + Filter + Match */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-sm font-semibold text-slate-900">Uploaded Picklist</h2>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 min-w-0">
+          <h2 className="truncate max-w-[260px] sm:max-w-xs text-sm font-semibold text-slate-900" title={fileName}>
+            {fileName}
+          </h2>
+          {pdfCreatedAt && (
+            <div
+              title="Exact PDF picklist creation date and time from file metadata"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 whitespace-nowrap"
+            >
+              <CalendarClock className="h-3.5 w-3.5 text-blue-700 shrink-0" aria-hidden="true" />
+              <span className="text-slate-500">Created:</span>
+              <span className="font-mono tabular-nums font-medium text-slate-900">
+                {pdfCreatedAt}
+              </span>
+            </div>
+          )}
           <span className="text-slate-300" aria-hidden="true">
             ·
           </span>

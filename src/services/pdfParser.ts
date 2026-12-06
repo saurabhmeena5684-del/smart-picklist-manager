@@ -65,6 +65,157 @@ const DEFAULT_UNICOMMERCE_COLUMNS: ColumnLayout = {
   tableRight: 586,
 };
 
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function formatDateTimeParts(
+  year: number,
+  month1to12: number,
+  day: number,
+  hour24: number,
+  minute: number,
+  second: number,
+): string {
+  const monthName = SHORT_MONTHS[month1to12 - 1] ?? 'Jan';
+  const dd = String(day).padStart(2, '0');
+  const ampm = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  const hh = String(hour12).padStart(2, '0');
+  const mm = String(minute).padStart(2, '0');
+  const ss = String(second).padStart(2, '0');
+  return `${dd} ${monthName} ${year}, ${hh}:${mm}:${ss} ${ampm}`;
+}
+
+function formatDateObjectExact(date: Date): string {
+  return formatDateTimeParts(
+    date.getFullYear(),
+    date.getMonth() + 1,
+    date.getDate(),
+    date.getHours(),
+    date.getMinutes(),
+    date.getSeconds(),
+  );
+}
+
+/**
+ * Parses standard PDF metadata dates (e.g. `D:20261202091610+05'30'`) or ISO timestamps
+ * into an exact human-readable date & time string (`02 Dec 2026, 09:16:10 AM`).
+ *
+ * When the PDF carries an explicit timezone offset (like `+05'30'` from Unicommerce),
+ * we preserve the exact wall-clock date/time recorded in the PDF metadata so it renders
+ * identically across all phones and browsers regardless of device timezone.
+ */
+export function parsePdfMetadataDate(rawValue: unknown): string | undefined {
+  if (typeof rawValue !== 'string') return undefined;
+  const trimmed = rawValue.trim();
+  if (!trimmed) return undefined;
+
+  // Standard PDF Date format: D:YYYYMMDDHHmmSSOHH'mm'
+  const pdfMatch = trimmed.match(
+    /^D:(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?([Z+-])?(\d{2})?'?(\d{2})?'?$/i,
+  );
+  if (pdfMatch) {
+    const year = parseInt(pdfMatch[1], 10);
+    const month = parseInt(pdfMatch[2] || '01', 10);
+    const day = parseInt(pdfMatch[3] || '01', 10);
+    const hour = parseInt(pdfMatch[4] || '00', 10);
+    const minute = parseInt(pdfMatch[5] || '00', 10);
+    const second = parseInt(pdfMatch[6] || '00', 10);
+    const tzSign = pdfMatch[7]?.toUpperCase();
+
+    if (
+      year < 1990 ||
+      year > 2100 ||
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31 ||
+      hour > 23 ||
+      minute > 59 ||
+      second > 59
+    ) {
+      return undefined;
+    }
+
+    // If explicitly UTC ('Z'), convert to the viewer's local date/time
+    if (tzSign === 'Z') {
+      const utcDate = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+      if (!Number.isNaN(utcDate.getTime())) {
+        return formatDateObjectExact(utcDate);
+      }
+    }
+
+    return formatDateTimeParts(year, month, day, hour, minute, second);
+  }
+
+  // ISO-8601 format (e.g. XMP metadata: 2026-12-02T09:16:10+05:30)
+  const isoWallMatch = trimmed.match(
+    /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?([+-]\d{2}:?\d{2})?$/,
+  );
+  if (isoWallMatch) {
+    const year = parseInt(isoWallMatch[1], 10);
+    const month = parseInt(isoWallMatch[2], 10);
+    const day = parseInt(isoWallMatch[3], 10);
+    const hour = parseInt(isoWallMatch[4], 10);
+    const minute = parseInt(isoWallMatch[5], 10);
+    const second = parseInt(isoWallMatch[6] || '00', 10);
+    return formatDateTimeParts(year, month, day, hour, minute, second);
+  }
+
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) {
+    return formatDateObjectExact(parsed);
+  }
+
+  return undefined;
+}
+
+async function extractPdfCreatedAt(
+  pdfDoc: pdfjsLib.PDFDocumentProxy,
+  source: File | ArrayBuffer,
+): Promise<string | undefined> {
+  try {
+    const meta = await pdfDoc.getMetadata();
+    const info = (meta?.info ?? {}) as Record<string, unknown>;
+
+    const fromInfo =
+      parsePdfMetadataDate(info.CreationDate) || parsePdfMetadataDate(info.ModDate);
+    if (fromInfo) return fromInfo;
+
+    if (meta?.metadata && typeof meta.metadata.get === 'function') {
+      const xmpCreated =
+        meta.metadata.get('xmp:createdate') ||
+        meta.metadata.get('pdf:creationdate') ||
+        meta.metadata.get('xmp:modifydate');
+      const fromXmp = parsePdfMetadataDate(xmpCreated);
+      if (fromXmp) return fromXmp;
+    }
+  } catch {
+    // Ignore metadata read errors and fall back to file timestamp
+  }
+
+  if (source instanceof File && source.lastModified > 0) {
+    const fallbackDate = new Date(source.lastModified);
+    if (!Number.isNaN(fallbackDate.getTime())) {
+      return formatDateObjectExact(fallbackDate);
+    }
+  }
+
+  return undefined;
+}
+
 function isIndexable(value: unknown): value is ArrayLike<number> {
   return (
     value !== null &&
@@ -715,6 +866,7 @@ export async function parseUnicommercePicklistPdf(
   const data = new Uint8Array(buffer);
 
   const pdfDoc = await pdfjsLib.getDocument({ data }).promise;
+  const pdfCreatedAt = await extractPdfCreatedAt(pdfDoc, source);
   const rows: PicklistRow[] = [];
 
   let activeLayout: ColumnLayout = DEFAULT_UNICOMMERCE_COLUMNS;
@@ -927,5 +1079,6 @@ export async function parseUnicommercePicklistPdf(
     fileName,
     pageCount: pdfDoc.numPages,
     rows,
+    pdfCreatedAt,
   };
 }

@@ -10,6 +10,7 @@ import {
 import type { User } from 'firebase/auth';
 import {
   AlertCircle,
+  CalendarClock,
   Check,
   CheckCircle2,
   Clock,
@@ -270,6 +271,7 @@ export default function App() {
           if (!cancelled && loaded) {
             setPicklist({
               fileName: loaded.summary.fileName,
+              pdfCreatedAt: loaded.summary.pdfCreatedAt,
               pageCount: loaded.summary.pageCount,
               rows: loaded.rows,
             });
@@ -931,6 +933,7 @@ export default function App() {
       hasFreshUploadRef.current = false;
       setPicklist({
         fileName: loaded.summary.fileName,
+        pdfCreatedAt: loaded.summary.pdfCreatedAt,
         pageCount: loaded.summary.pageCount,
         rows: loaded.rows,
       });
@@ -1185,9 +1188,24 @@ export default function App() {
               </div>
             ) : picklist ? (
               <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
                   <FileText className="h-3.5 w-3.5 text-slate-500 shrink-0" aria-hidden="true" />
                   <span className="font-medium text-slate-900">{picklist.fileName}</span>
+                  {picklist.pdfCreatedAt && (
+                    <span
+                      title="Exact picklist creation date and time from PDF metadata"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-0.5 text-xs text-slate-700 whitespace-nowrap"
+                    >
+                      <CalendarClock
+                        className="h-3.5 w-3.5 text-blue-700 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="text-slate-500">Created:</span>
+                      <span className="font-mono tabular-nums font-medium text-slate-900">
+                        {picklist.pdfCreatedAt}
+                      </span>
+                    </span>
+                  )}
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums">{picklist.rows.length} SKUs read</span>
                   <span aria-hidden="true">·</span>
@@ -1343,6 +1361,8 @@ export default function App() {
         <div id="picklist-view">
           {picklist ? (
             <PicklistTable
+              fileName={picklist.fileName}
+              pdfCreatedAt={picklist.pdfCreatedAt}
               rows={picklist.rows}
               pageCount={picklist.pageCount}
               selectedRowIds={selectedRowIds}
