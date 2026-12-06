@@ -9,13 +9,12 @@ import {
   Globe,
   LogOut,
   RefreshCw,
-  RotateCcw,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { GoogleSignInButton } from './GoogleSignInButton';
-import { DEFAULT_DRIVE_FOLDER_URL, extractDriveFolderId } from '../services/driveMatcher';
+import { extractDriveFolderId } from '../services/driveMatcher';
 import { GOOGLE_AUTH_AUDIENCE_URL } from '../services/googleAuth';
 import { getSupplierCatalogStats } from '../services/supplierCatalog';
 import type { SupplierCatalog } from '../types/picklist';
@@ -117,11 +116,10 @@ export function SetupDrawer({
     window.setTimeout(() => setSavedFeedback(false), 2200);
   };
 
-  const handleResetDefault = () => {
-    setDraftUrl(DEFAULT_DRIVE_FOLDER_URL);
-    onSaveFolderUrl(DEFAULT_DRIVE_FOLDER_URL);
-    setSavedFeedback(true);
-    window.setTimeout(() => setSavedFeedback(false), 2200);
+  const handleClearFolder = () => {
+    setDraftUrl('');
+    onSaveFolderUrl('');
+    setSavedFeedback(false);
   };
 
   const handleSavePublicUrl = () => {
@@ -239,6 +237,8 @@ export function SetupDrawer({
                     Detected Folder ID:{' '}
                     <span className="font-mono text-slate-700">{parsedFolderId}</span>
                   </>
+                ) : draftUrl.trim() === '' ? (
+                  <span>Paste your Google Drive folder link or ID and click Save Folder.</span>
                 ) : (
                   <span className="text-red-700">
                     Enter a valid Google Drive folder URL or folder ID.
@@ -257,14 +257,14 @@ export function SetupDrawer({
                 >
                   Save Folder
                 </button>
-                {draftUrl.trim() !== DEFAULT_DRIVE_FOLDER_URL && (
+                {(folderUrl.trim() !== '' || draftUrl.trim() !== '') && (
                   <button
                     type="button"
-                    onClick={handleResetDefault}
+                    onClick={handleClearFolder}
                     className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    Reset default
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Clear
                   </button>
                 )}
               </div>

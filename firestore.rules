@@ -128,7 +128,7 @@ service cloud.firestore {
         && data.expiresAt is timestamp;
     }
 
-    function isValidDriveFolder(data, folderId) {
+    function isValidDriveFolder(data, folderDocId) {
       return data.keys().hasAll([
           'ownerId',
           'folderId',
@@ -153,7 +153,7 @@ service cloud.firestore {
         && data.folderId.size() >= 1
         && data.folderId.size() <= 128
         && data.folderId.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.folderId == folderId
+        && folderDocId == data.ownerId + '_' + data.folderId
         && data.totalImageCount is int
         && data.totalImageCount >= 0
         && data.totalImageCount <= 10000
@@ -164,7 +164,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidDriveFolderChunk(data, folderId) {
+    function isValidDriveFolderChunk(data, folderDocId) {
       return data.keys().hasAll([
           'ownerId',
           'folderId',
@@ -189,7 +189,7 @@ service cloud.firestore {
         && data.folderId.size() >= 1
         && data.folderId.size() <= 128
         && data.folderId.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.folderId == folderId
+        && folderDocId == data.ownerId + '_' + data.folderId
         && data.chunkIndex is int
         && data.chunkIndex >= 0
         && data.chunkIndex < 50
@@ -273,21 +273,23 @@ service cloud.firestore {
       }
     }
 
-    // --- /driveFolders/{folderId} ---
-    match /driveFolders/{folderId} {
-      // Public exact-ID lookup for non-sensitive synced Drive folder filename catalog (zero PII, no list)
-      allow get: if isValidId(folderId);
+    // --- /driveFolders/{folderDocId} ---
+    match /driveFolders/{folderDocId} {
+      // Strictly owner-only read: never exposes any user's Drive folder index to another user or new browser
+      allow get: if isSignedIn()
+        && isValidId(folderDocId)
+        && existing().ownerId == request.auth.uid;
       allow list: if false;
 
       allow create: if isVerifiedUser()
-        && isValidId(folderId)
-        && isValidDriveFolder(incoming(), folderId)
+        && isValidId(folderDocId)
+        && isValidDriveFolder(incoming(), folderDocId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
       allow update: if isVerifiedUser()
-        && isValidId(folderId)
-        && isValidDriveFolder(incoming(), folderId)
+        && isValidId(folderDocId)
+        && isValidDriveFolder(incoming(), folderDocId)
         && existing().ownerId == request.auth.uid
         && incoming().ownerId == existing().ownerId
         && incoming().folderId == existing().folderId
@@ -296,29 +298,32 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['totalImageCount', 'chunkCount', 'updatedAt']);
 
       allow delete: if isVerifiedUser()
-        && isValidId(folderId)
+        && isValidId(folderDocId)
         && existing().ownerId == request.auth.uid;
 
-      // --- /driveFolders/{folderId}/chunks/{chunkId} ---
+      // --- /driveFolders/{folderDocId}/chunks/{chunkId} ---
       match /chunks/{chunkId} {
-        allow get: if isValidId(folderId)
+        allow get: if isSignedIn()
+          && isValidId(folderDocId)
           && isValidId(chunkId)
-          && exists(/databases/$(database)/documents/driveFolders/$(folderId));
+          && existing().ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/driveFolders/$(folderDocId))
+          && get(/databases/$(database)/documents/driveFolders/$(folderDocId)).data.ownerId == request.auth.uid;
 
         allow list: if false;
 
         allow create: if isVerifiedUser()
-          && isValidId(folderId)
+          && isValidId(folderDocId)
           && isValidId(chunkId)
-          && isValidDriveFolderChunk(incoming(), folderId)
+          && isValidDriveFolderChunk(incoming(), folderDocId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && get(/databases/$(database)/documents/driveFolders/$(folderId)).data.ownerId == request.auth.uid;
+          && get(/databases/$(database)/documents/driveFolders/$(folderDocId)).data.ownerId == request.auth.uid;
 
         allow update: if isVerifiedUser()
-          && isValidId(folderId)
+          && isValidId(folderDocId)
           && isValidId(chunkId)
-          && isValidDriveFolderChunk(incoming(), folderId)
+          && isValidDriveFolderChunk(incoming(), folderDocId)
           && existing().ownerId == request.auth.uid
           && incoming().ownerId == existing().ownerId
           && incoming().folderId == existing().folderId
@@ -326,13 +331,13 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['files', 'updatedAt'])
-          && get(/databases/$(database)/documents/driveFolders/$(folderId)).data.ownerId == request.auth.uid;
+          && get(/databases/$(database)/documents/driveFolders/$(folderDocId)).data.ownerId == request.auth.uid;
 
         allow delete: if isVerifiedUser()
-          && isValidId(folderId)
+          && isValidId(folderDocId)
           && isValidId(chunkId)
           && existing().ownerId == request.auth.uid
-          && get(/databases/$(database)/documents/driveFolders/$(folderId)).data.ownerId == request.auth.uid;
+          && get(/databases/$(database)/documents/driveFolders/$(folderDocId)).data.ownerId == request.auth.uid;
       }
     }
   }

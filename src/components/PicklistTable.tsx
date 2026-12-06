@@ -218,7 +218,12 @@ export function PicklistTable({
           <button
             type="button"
             onClick={onMatchSelected}
-            disabled={isMatching || selectedCount === 0 || !hasValidFolder}
+            disabled={isMatching || selectedCount === 0}
+            title={
+              !hasValidFolder
+                ? 'Click to configure your Google Drive folder in Setup'
+                : undefined
+            }
             className="inline-flex h-9 items-center gap-2 rounded-md bg-blue-700 px-3.5 text-xs font-medium text-white transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isMatching ? (

@@ -9,9 +9,6 @@ import {
 import { db } from './googleAuth';
 import type { DriveFileMetadata } from '../types/picklist';
 
-export const DEFAULT_DRIVE_FOLDER_URL =
-  'https://drive.google.com/drive/folders/13PncTdkXMnXw0Kuw9DY4K-AdrmtGYi8F?usp=sharing';
-
 const KNOWN_IMAGE_EXTENSIONS = new Set([
   'jpg',
   'jpeg',
@@ -277,21 +274,33 @@ function loadPersistedDriveFolderIndex(folderId: string): DriveFolderIndex | nul
   }
 }
 
+function buildOwnerFolderDocId(ownerId: string, folderId: string): string {
+  const safeOwner = sanitizeFolderId(ownerId);
+  const safeFolder = sanitizeFolderId(folderId);
+  if (!safeOwner || !safeFolder) return '';
+  return `${safeOwner}_${safeFolder}`.slice(0, 128);
+}
+
 /**
- * Loads the cloud-synced Drive SKU folder index from Firestore so any account or device
- * can match SKUs immediately without needing Google Drive OAuth sign-in.
+ * Loads the signed-in owner's private cloud-synced Drive SKU folder index from Firestore.
+ * Strictly isolated per Firebase Auth UID — never reads another user's folder catalog.
  */
 export async function loadCloudDriveFolderIndex(
+  ownerId: string | null | undefined,
   folderId: string,
 ): Promise<DriveFolderIndex | null> {
+  if (!ownerId) return null;
   const safeId = sanitizeFolderId(folderId);
-  if (!safeId) return null;
+  const docId = buildOwnerFolderDocId(ownerId, folderId);
+  if (!safeId || !docId) return null;
 
   try {
-    const parentSnap = await getDoc(doc(db, 'driveFolders', safeId));
+    const parentSnap = await getDoc(doc(db, 'driveFolders', docId));
     if (!parentSnap.exists()) return null;
 
     const data = parentSnap.data();
+    if (data.ownerId !== ownerId || data.folderId !== safeId) return null;
+
     const chunkCount = Math.max(
       0,
       Math.min(CLOUD_FOLDER_MAX_CHUNKS, Number(data.chunkCount || 0)),
@@ -301,7 +310,7 @@ export async function loadCloudDriveFolderIndex(
     if (chunkCount > 0) {
       const chunkSnaps = await Promise.all(
         Array.from({ length: chunkCount }, (_, index) =>
-          getDoc(doc(db, 'driveFolders', safeId, 'chunks', `chunk_${index}`)),
+          getDoc(doc(db, 'driveFolders', docId, 'chunks', `chunk_${index}`)),
         ),
       );
       for (const snap of chunkSnaps) {
@@ -328,8 +337,8 @@ export async function loadCloudDriveFolderIndex(
 }
 
 /**
- * Publishes the non-sensitive Drive SKU filename catalog to Firestore (owner-verified writes only)
- * so teammates, other accounts, and new devices can match SKUs without repeating Drive OAuth.
+ * Saves the Drive SKU filename catalog to Firestore strictly under the signed-in owner's
+ * isolated document (`<ownerId>_<folderId>`) so no other user can ever access it.
  */
 export async function saveCloudDriveFolderIndex(
   ownerId: string,
@@ -337,12 +346,15 @@ export async function saveCloudDriveFolderIndex(
   files: DriveFileMetadata[],
 ): Promise<void> {
   const safeId = sanitizeFolderId(folderId);
-  if (!safeId || !ownerId) return;
+  const docId = buildOwnerFolderDocId(ownerId, folderId);
+  if (!safeId || !docId || !ownerId) return;
 
   const compact = toCompactRecords(files);
   const chunkCount =
-    compact.length === 0 ? 0 : Math.min(CLOUD_FOLDER_MAX_CHUNKS, Math.ceil(compact.length / CLOUD_FOLDER_CHUNK_SIZE));
-  const parentRef = doc(db, 'driveFolders', safeId);
+    compact.length === 0
+      ? 0
+      : Math.min(CLOUD_FOLDER_MAX_CHUNKS, Math.ceil(compact.length / CLOUD_FOLDER_CHUNK_SIZE));
+  const parentRef = doc(db, 'driveFolders', docId);
 
   const existingSnap = await getDoc(parentRef);
   let previousChunkCount = 0;
@@ -350,7 +362,6 @@ export async function saveCloudDriveFolderIndex(
   if (existingSnap.exists()) {
     const existingData = existingSnap.data();
     if (existingData.ownerId !== ownerId) {
-      // Another verified user already owns this cloud index; keep local cache without triggering permission denied
       return;
     }
     previousChunkCount = Math.max(
@@ -379,7 +390,7 @@ export async function saveCloudDriveFolderIndex(
       chunkIndex * CLOUD_FOLDER_CHUNK_SIZE,
       (chunkIndex + 1) * CLOUD_FOLDER_CHUNK_SIZE,
     );
-    const chunkRef = doc(db, 'driveFolders', safeId, 'chunks', `chunk_${chunkIndex}`);
+    const chunkRef = doc(db, 'driveFolders', docId, 'chunks', `chunk_${chunkIndex}`);
     if (chunkIndex < previousChunkCount) {
       batch.update(chunkRef, {
         files: slice,
@@ -398,7 +409,7 @@ export async function saveCloudDriveFolderIndex(
   }
 
   for (let staleIndex = chunkCount; staleIndex < previousChunkCount; staleIndex++) {
-    batch.delete(doc(db, 'driveFolders', safeId, 'chunks', `chunk_${staleIndex}`));
+    batch.delete(doc(db, 'driveFolders', docId, 'chunks', `chunk_${staleIndex}`));
   }
 
   await batch.commit();
@@ -454,15 +465,17 @@ export async function getDriveFolderIndex(
     if (persisted) {
       return persisted;
     }
-    const cloud = await loadCloudDriveFolderIndex(folderId);
-    if (cloud) {
-      return cloud;
+    if (ownerId) {
+      const cloud = await loadCloudDriveFolderIndex(ownerId, folderId);
+      if (cloud) {
+        return cloud;
+      }
     }
   }
 
   if (!accessToken) {
     throw new DriveAuthError(
-      'This Google Drive folder has not been synced yet. Sign in with Google once to index its SKU images for all devices.',
+      'Sign in with Google to scan your configured Google Drive image folder.',
     );
   }
 

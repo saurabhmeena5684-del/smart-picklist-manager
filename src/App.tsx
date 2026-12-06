@@ -42,7 +42,6 @@ import {
 import { parseUnicommercePicklistPdf } from './services/pdfParser';
 import {
   clearDriveFolderCache,
-  DEFAULT_DRIVE_FOLDER_URL,
   downloadOriginalImageBlob,
   DriveAuthError,
   extractDriveFolderId,
@@ -95,7 +94,7 @@ function loadSavedFolderUrl(): string {
   } catch {
     // Ignore storage access errors
   }
-  return DEFAULT_DRIVE_FOLDER_URL;
+  return '';
 }
 
 function getShareIdFromUrl(): string | null {
@@ -307,16 +306,23 @@ export default function App() {
     };
   }, [user, sharedRouteId]);
 
-  // Hydrate cloud-synced Drive folder catalog silently so any device/account can match SKUs without OAuth
+  // Hydrate the signed-in owner's Drive folder catalog (never fetches anything for signed-out/new browsers)
   useEffect(() => {
-    if (!folderId || sharedRouteId) return;
+    if (!folderId || sharedRouteId) {
+      setIndexedImageCount(null);
+      return;
+    }
     const localCount = getCachedDriveFolderCount(folderId);
     if (localCount !== null) {
       setIndexedImageCount(localCount);
       return;
     }
+    if (!user) {
+      setIndexedImageCount(null);
+      return;
+    }
     let cancelled = false;
-    void loadCloudDriveFolderIndex(folderId).then((cloudIndex) => {
+    void loadCloudDriveFolderIndex(user.uid, folderId).then((cloudIndex) => {
       if (!cancelled && cloudIndex) {
         setIndexedImageCount(cloudIndex.totalImageCount);
       }
@@ -324,7 +330,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [folderId, sharedRouteId]);
+  }, [user, folderId, sharedRouteId]);
 
   // Hydrate persistent supplier.csv catalog from IndexedDB on mount (supports large CSVs across refreshes)
   useEffect(() => {
@@ -391,6 +397,12 @@ export default function App() {
     setAccessToken(null);
     setAuthError(null);
     clearDriveFolderCache();
+    setFolderInput('');
+    try {
+      window.localStorage.removeItem(DRIVE_FOLDER_STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors
+    }
     setIndexedImageCount(null);
     setHistory([]);
     restoredFromFirestoreRef.current = false;
@@ -398,11 +410,16 @@ export default function App() {
   };
 
   const handleSaveFolderUrl = (newUrl: string) => {
-    setFolderInput(newUrl);
+    const trimmed = newUrl.trim();
+    setFolderInput(trimmed);
     clearDriveFolderCache();
     setIndexedImageCount(null);
     try {
-      window.localStorage.setItem(DRIVE_FOLDER_STORAGE_KEY, newUrl);
+      if (trimmed) {
+        window.localStorage.setItem(DRIVE_FOLDER_STORAGE_KEY, trimmed);
+      } else {
+        window.localStorage.removeItem(DRIVE_FOLDER_STORAGE_KEY);
+      }
     } catch {
       // Ignore storage access errors
     }
@@ -728,7 +745,7 @@ export default function App() {
 
     if (!folderId) {
       setMatchErrorBanner(
-        'No valid Google Drive folder configured. Open Setup in the top-right corner.',
+        'No Google Drive folder configured yet. Paste and save your folder link in Setup.',
       );
       setIsSetupOpen(true);
       return;

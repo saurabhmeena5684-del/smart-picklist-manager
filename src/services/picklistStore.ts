@@ -613,7 +613,7 @@ export function clearLocalWorkspaceSnapshot(onlyIfPicklistId?: string): void {
 }
 
 const PUBLIC_SHARE_BASE_STORAGE_KEY = 'picklist_public_share_base_url';
-export const DEFAULT_PUBLIC_APP_URL = 'https://smart-picklist-manager.vercel.app';
+export const DEFAULT_PUBLIC_APP_URL = 'https://pickvision.vercel.app';
 
 export function isPrivateDevHost(hostname = window.location.hostname): boolean {
   return (

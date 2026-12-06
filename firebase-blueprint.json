@@ -221,13 +221,13 @@
       "schema": { "$ref": "#/entities/PicklistChunk" },
       "description": "Bounded chunks (max 50 items each) belonging to a saved picklist."
     },
-    "/driveFolders/{folderId}": {
+    "/driveFolders/{folderDocId}": {
       "schema": { "$ref": "#/entities/DriveFolder" },
-      "description": "Synced SKU image catalog metadata for a shared Google Drive folder."
+      "description": "Owner-scoped synced SKU image catalog metadata (doc ID: <ownerId>_<folderId>), readable and writable only by its owner."
     },
-    "/driveFolders/{folderId}/chunks/{chunkId}": {
+    "/driveFolders/{folderDocId}/chunks/{chunkId}": {
       "schema": { "$ref": "#/entities/DriveFolderChunk" },
-      "description": "Bounded chunks (max 200 image entries each) belonging to a synced Google Drive folder."
+      "description": "Owner-scoped bounded chunks (max 200 image entries each) belonging to a user's synced Google Drive folder."
     }
   }
 }
