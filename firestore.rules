@@ -126,6 +126,79 @@ service cloud.firestore {
         && data.expiresAt is timestamp;
     }
 
+    function isValidDriveFolder(data, folderId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'folderId',
+          'totalImageCount',
+          'chunkCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'folderId',
+          'totalImageCount',
+          'chunkCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId == request.auth.uid
+        && data.folderId is string
+        && data.folderId.size() >= 1
+        && data.folderId.size() <= 128
+        && data.folderId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.folderId == folderId
+        && data.totalImageCount is int
+        && data.totalImageCount >= 0
+        && data.totalImageCount <= 10000
+        && data.chunkCount is int
+        && data.chunkCount >= 0
+        && data.chunkCount <= 50
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriveFolderChunk(data, folderId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'folderId',
+          'chunkIndex',
+          'files',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'folderId',
+          'chunkIndex',
+          'files',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId == request.auth.uid
+        && data.folderId is string
+        && data.folderId.size() >= 1
+        && data.folderId.size() <= 128
+        && data.folderId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.folderId == folderId
+        && data.chunkIndex is int
+        && data.chunkIndex >= 0
+        && data.chunkIndex < 50
+        && data.files is list
+        && data.files.size() >= 1
+        && data.files.size() <= 200
+        && data.files[0] is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- /picklists/{picklistId} ---
     match /picklists/{picklistId} {
       // Anyone with the exact unguessable link may fetch while within 48h; owner can always fetch
@@ -195,6 +268,69 @@ service cloud.firestore {
           && isValidId(chunkId)
           && existing().ownerId == request.auth.uid
           && get(/databases/$(database)/documents/picklists/$(picklistId)).data.ownerId == request.auth.uid;
+      }
+    }
+
+    // --- /driveFolders/{folderId} ---
+    match /driveFolders/{folderId} {
+      // Public exact-ID lookup for non-sensitive synced Drive folder filename catalog (zero PII, no list)
+      allow get: if isValidId(folderId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(folderId)
+        && isValidDriveFolder(incoming(), folderId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(folderId)
+        && isValidDriveFolder(incoming(), folderId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().folderId == existing().folderId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['totalImageCount', 'chunkCount', 'updatedAt']);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(folderId)
+        && existing().ownerId == request.auth.uid;
+
+      // --- /driveFolders/{folderId}/chunks/{chunkId} ---
+      match /chunks/{chunkId} {
+        allow get: if isValidId(folderId)
+          && isValidId(chunkId)
+          && exists(/databases/$(database)/documents/driveFolders/$(folderId));
+
+        allow list: if false;
+
+        allow create: if isVerifiedUser()
+          && isValidId(folderId)
+          && isValidId(chunkId)
+          && isValidDriveFolderChunk(incoming(), folderId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/driveFolders/$(folderId)).data.ownerId == request.auth.uid;
+
+        allow update: if isVerifiedUser()
+          && isValidId(folderId)
+          && isValidId(chunkId)
+          && isValidDriveFolderChunk(incoming(), folderId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().folderId == existing().folderId
+          && incoming().chunkIndex == existing().chunkIndex
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['files', 'updatedAt'])
+          && get(/databases/$(database)/documents/driveFolders/$(folderId)).data.ownerId == request.auth.uid;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(folderId)
+          && isValidId(chunkId)
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/driveFolders/$(folderId)).data.ownerId == request.auth.uid;
       }
     }
   }

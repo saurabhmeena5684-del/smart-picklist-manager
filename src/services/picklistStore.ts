@@ -592,9 +592,14 @@ export function clearLocalWorkspaceSnapshot(onlyIfPicklistId?: string): void {
 }
 
 const PUBLIC_SHARE_BASE_STORAGE_KEY = 'picklist_public_share_base_url';
+export const DEFAULT_PUBLIC_APP_URL = 'https://smart-picklist-manager.vercel.app';
 
 export function isPrivateDevHost(hostname = window.location.hostname): boolean {
-  return /^ais-dev-/i.test(hostname);
+  return (
+    /^ais-(dev|pre)-/i.test(hostname) ||
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1'
+  );
 }
 
 export function getSavedPublicAppUrl(): string {
@@ -623,17 +628,19 @@ export function getEffectiveShareBaseUrl(): string {
   if (customUrl) {
     try {
       const parsed = new URL(customUrl);
-      return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+      if (!isPrivateDevHost(parsed.hostname)) {
+        return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+      }
     } catch {
       // Fall through if invalid custom URL
     }
   }
 
   const current = new URL(window.location.href);
-  // Private AI Studio dev preview URLs (ais-dev-*) return Google 403 on other phones.
-  // Automatically switch to the public Shared App URL (ais-pre-*) when running in dev preview.
+  // AI Studio preview hosts (ais-dev-* returns 403 on other phones, ais-pre-* returns 404 unless published)
+  // and localhost cannot be opened on external phones. Automatically use the live public deployment URL.
   if (isPrivateDevHost(current.hostname)) {
-    current.hostname = current.hostname.replace(/^ais-dev-/i, 'ais-pre-');
+    return DEFAULT_PUBLIC_APP_URL;
   }
   return current.origin;
 }

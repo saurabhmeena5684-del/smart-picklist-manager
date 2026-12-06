@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   AlertCircle,
   Check,
+  ExternalLink,
   FolderOpen,
   Globe,
   LogOut,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { DEFAULT_DRIVE_FOLDER_URL, extractDriveFolderId } from '../services/driveMatcher';
+import { GOOGLE_AUTH_AUDIENCE_URL } from '../services/googleAuth';
 
 interface SetupDrawerProps {
   isOpen: boolean;
@@ -233,29 +235,31 @@ export function SetupDrawer({
               )}
             </div>
 
-            {isAuthenticated && parsedFolderId && (
+            {parsedFolderId && (indexedImageCount !== null || isAuthenticated) && (
               <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-600">
                 <span className="font-mono tabular-nums">
                   {indexedImageCount !== null
-                    ? `${indexedImageCount} Drive images indexed`
+                    ? `${indexedImageCount} Drive images ready`
                     : 'Folder ready to scan'}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void handleRefreshCache()}
-                  disabled={isRefreshingFolder}
-                  className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline whitespace-nowrap cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`h-3 w-3 ${isRefreshingFolder ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
-                  {isRefreshingFolder
-                    ? 'Syncing…'
-                    : refreshedFeedback
-                      ? 'Folder synced'
-                      : 'Refresh folder'}
-                </button>
+                {isAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRefreshCache()}
+                    disabled={isRefreshingFolder}
+                    className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${isRefreshingFolder ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    {isRefreshingFolder
+                      ? 'Syncing…'
+                      : refreshedFeedback
+                        ? 'Folder synced'
+                        : 'Refresh folder'}
+                  </button>
+                )}
               </div>
             )}
           </section>
@@ -269,9 +273,9 @@ export function SetupDrawer({
                 Public Website URL (For Phone Links)
               </h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                After you publish/deploy this website (e.g. Cloud Run or custom domain), paste your
-                public URL here if you want copied share links from the editor preview to always use
-                your public website address.
+                Phone share links automatically use your live public website (default:{' '}
+                <span className="font-mono text-slate-700">smart-picklist-manager.vercel.app</span>
+                ). Only fill this in if you move to a different custom domain.
               </p>
             </div>
 
@@ -280,7 +284,7 @@ export function SetupDrawer({
                 htmlFor="setup-public-app-url"
                 className="block text-xs font-medium text-slate-700"
               >
-                Deployed public URL (optional)
+                Custom public domain (optional)
               </label>
               <div className="relative">
                 <Globe
@@ -295,7 +299,7 @@ export function SetupDrawer({
                     setDraftPublicUrl(event.target.value);
                     setSavedPublicFeedback(false);
                   }}
-                  placeholder="https://your-deployed-app.run.app"
+                  placeholder="https://smart-picklist-manager.vercel.app"
                   className="h-10 w-full rounded-md border border-slate-200 bg-white pl-9 pr-3 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
                 />
               </div>
@@ -381,6 +385,25 @@ export function SetupDrawer({
                 <span>{authError}</span>
               </div>
             )}
+
+            <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3.5 space-y-1.5 text-xs text-slate-600">
+              <div className="font-semibold text-slate-800">Multi-account Google Sign-In</div>
+              <p className="leading-relaxed">
+                If another Gmail account sees &ldquo;Error 403: access_denied / Google verification
+                process&rdquo;, open Google Cloud Console Audience settings and click{' '}
+                <strong className="font-medium text-slate-900">Publish App</strong> (or add that
+                email under <strong className="font-medium text-slate-900">Test users</strong>).
+              </p>
+              <a
+                href={GOOGLE_AUTH_AUDIENCE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 pt-0.5 font-medium text-blue-700 hover:underline"
+              >
+                Open Google Cloud Audience settings
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </div>
           </section>
         </div>
 

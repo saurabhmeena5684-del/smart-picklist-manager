@@ -1,3 +1,12 @@
+import {
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { db } from './googleAuth';
 import type { DriveFileMetadata } from '../types/picklist';
 
 export const DEFAULT_DRIVE_FOLDER_URL =
@@ -160,6 +169,9 @@ export interface DriveFolderIndex {
 }
 
 const DRIVE_FOLDER_INDEX_STORAGE_KEY = 'picklist_drive_folder_index_v1';
+const CLOUD_FOLDER_CHUNK_SIZE = 200;
+const CLOUD_FOLDER_MAX_CHUNKS = 50;
+const CLOUD_FOLDER_MAX_FILES = CLOUD_FOLDER_CHUNK_SIZE * CLOUD_FOLDER_MAX_CHUNKS;
 
 interface PersistedDriveFileRecord {
   id: string;
@@ -178,6 +190,10 @@ interface PersistedDriveFolderPayload {
 
 // In-memory folder index cache keyed by folderId
 const folderIndexCache = new Map<string, DriveFolderIndex>();
+
+function sanitizeFolderId(folderId: string): string {
+  return folderId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+}
 
 function buildFolderIndex(
   folderId: string,
@@ -203,24 +219,40 @@ function buildFolderIndex(
   };
 }
 
+function toCompactRecords(files: DriveFileMetadata[]): PersistedDriveFileRecord[] {
+  return files.slice(0, CLOUD_FOLDER_MAX_FILES).map((file) => ({
+    id: file.id.slice(0, 128),
+    name: file.name.slice(0, 256),
+    mimeType: (file.mimeType || 'image/jpeg').slice(0, 80),
+    ...(file.size ? { size: String(file.size).slice(0, 32) } : {}),
+    ...(file.imageMediaMetadata?.width ? { w: Math.round(file.imageMediaMetadata.width) } : {}),
+    ...(file.imageMediaMetadata?.height ? { h: Math.round(file.imageMediaMetadata.height) } : {}),
+  }));
+}
+
+function fromCompactRecords(records: PersistedDriveFileRecord[]): DriveFileMetadata[] {
+  return records
+    .filter((item) => Boolean(item?.id && item?.name))
+    .map((item) => ({
+      id: String(item.id),
+      name: String(item.name),
+      mimeType: String(item.mimeType || 'image/jpeg'),
+      size: item.size ? String(item.size) : undefined,
+      imageMediaMetadata:
+        item.w && item.h ? { width: Number(item.w), height: Number(item.h) } : undefined,
+    }));
+}
+
 function savePersistedDriveFolderIndex(
   folderId: string,
   files: DriveFileMetadata[],
   indexedAt: number,
 ): void {
   try {
-    const compact: PersistedDriveFileRecord[] = files.map((file) => ({
-      id: file.id,
-      name: file.name,
-      mimeType: file.mimeType || 'image/jpeg',
-      size: file.size,
-      w: file.imageMediaMetadata?.width,
-      h: file.imageMediaMetadata?.height,
-    }));
     const payload: PersistedDriveFolderPayload = {
       folderId,
       indexedAt,
-      files: compact,
+      files: toCompactRecords(files),
     };
     window.localStorage.setItem(DRIVE_FOLDER_INDEX_STORAGE_KEY, JSON.stringify(payload));
   } catch {
@@ -236,22 +268,140 @@ function loadPersistedDriveFolderIndex(folderId: string): DriveFolderIndex | nul
     if (!parsed || parsed.folderId !== folderId || !Array.isArray(parsed.files)) {
       return null;
     }
-    const files: DriveFileMetadata[] = parsed.files
-      .filter((item) => Boolean(item?.id && item?.name))
-      .map((item) => ({
-        id: item.id,
-        name: item.name,
-        mimeType: item.mimeType || 'image/jpeg',
-        size: item.size,
-        imageMediaMetadata:
-          item.w && item.h ? { width: item.w, height: item.h } : undefined,
-      }));
+    const files = fromCompactRecords(parsed.files);
     const index = buildFolderIndex(folderId, files, parsed.indexedAt || Date.now());
     folderIndexCache.set(folderId, index);
     return index;
   } catch {
     return null;
   }
+}
+
+/**
+ * Loads the cloud-synced Drive SKU folder index from Firestore so any account or device
+ * can match SKUs immediately without needing Google Drive OAuth sign-in.
+ */
+export async function loadCloudDriveFolderIndex(
+  folderId: string,
+): Promise<DriveFolderIndex | null> {
+  const safeId = sanitizeFolderId(folderId);
+  if (!safeId) return null;
+
+  try {
+    const parentSnap = await getDoc(doc(db, 'driveFolders', safeId));
+    if (!parentSnap.exists()) return null;
+
+    const data = parentSnap.data();
+    const chunkCount = Math.max(
+      0,
+      Math.min(CLOUD_FOLDER_MAX_CHUNKS, Number(data.chunkCount || 0)),
+    );
+
+    const allRecords: PersistedDriveFileRecord[] = [];
+    if (chunkCount > 0) {
+      const chunkSnaps = await Promise.all(
+        Array.from({ length: chunkCount }, (_, index) =>
+          getDoc(doc(db, 'driveFolders', safeId, 'chunks', `chunk_${index}`)),
+        ),
+      );
+      for (const snap of chunkSnaps) {
+        if (!snap.exists()) continue;
+        const chunkData = snap.data();
+        if (Array.isArray(chunkData.files)) {
+          allRecords.push(...(chunkData.files as PersistedDriveFileRecord[]));
+        }
+      }
+    }
+
+    const files = fromCompactRecords(allRecords);
+    const updatedAtMs =
+      data.updatedAt && typeof data.updatedAt.toMillis === 'function'
+        ? data.updatedAt.toMillis()
+        : Date.now();
+    const index = buildFolderIndex(safeId, files, updatedAtMs);
+    folderIndexCache.set(safeId, index);
+    savePersistedDriveFolderIndex(safeId, files, updatedAtMs);
+    return index;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Publishes the non-sensitive Drive SKU filename catalog to Firestore (owner-verified writes only)
+ * so teammates, other accounts, and new devices can match SKUs without repeating Drive OAuth.
+ */
+export async function saveCloudDriveFolderIndex(
+  ownerId: string,
+  folderId: string,
+  files: DriveFileMetadata[],
+): Promise<void> {
+  const safeId = sanitizeFolderId(folderId);
+  if (!safeId || !ownerId) return;
+
+  const compact = toCompactRecords(files);
+  const chunkCount =
+    compact.length === 0 ? 0 : Math.min(CLOUD_FOLDER_MAX_CHUNKS, Math.ceil(compact.length / CLOUD_FOLDER_CHUNK_SIZE));
+  const parentRef = doc(db, 'driveFolders', safeId);
+
+  const existingSnap = await getDoc(parentRef);
+  let previousChunkCount = 0;
+
+  if (existingSnap.exists()) {
+    const existingData = existingSnap.data();
+    if (existingData.ownerId !== ownerId) {
+      // Another verified user already owns this cloud index; keep local cache without triggering permission denied
+      return;
+    }
+    previousChunkCount = Math.max(
+      0,
+      Math.min(CLOUD_FOLDER_MAX_CHUNKS, Number(existingData.chunkCount || 0)),
+    );
+    await updateDoc(parentRef, {
+      totalImageCount: compact.length,
+      chunkCount,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    await setDoc(parentRef, {
+      ownerId,
+      folderId: safeId,
+      totalImageCount: compact.length,
+      chunkCount,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  const batch = writeBatch(db);
+  for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
+    const slice = compact.slice(
+      chunkIndex * CLOUD_FOLDER_CHUNK_SIZE,
+      (chunkIndex + 1) * CLOUD_FOLDER_CHUNK_SIZE,
+    );
+    const chunkRef = doc(db, 'driveFolders', safeId, 'chunks', `chunk_${chunkIndex}`);
+    if (chunkIndex < previousChunkCount) {
+      batch.update(chunkRef, {
+        files: slice,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(chunkRef, {
+        ownerId,
+        folderId: safeId,
+        chunkIndex,
+        files: slice,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  for (let staleIndex = chunkCount; staleIndex < previousChunkCount; staleIndex++) {
+    batch.delete(doc(db, 'driveFolders', safeId, 'chunks', `chunk_${staleIndex}`));
+  }
+
+  await batch.commit();
 }
 
 export function getCachedDriveFolderCount(folderId: string | null): number | null {
@@ -285,14 +435,15 @@ export function clearDriveFolderCache(folderId?: string): void {
 }
 
 /**
- * Indexes all image files in the target Google Drive folder, cached in memory and
- * persisted as a non-sensitive filename index (zero auth tokens) so matching continues
- * working seamlessly across page refreshes until the user signs out or refreshes the folder.
+ * Indexes all image files in the target Google Drive folder, cached in memory,
+ * localStorage, and Firestore (non-sensitive filename catalog only — zero auth tokens)
+ * so matching works across refreshes, devices, and accounts without repeated OAuth popups.
  */
 export async function getDriveFolderIndex(
   folderId: string,
   accessToken: string | null,
   forceRefresh = false,
+  ownerId?: string | null,
 ): Promise<DriveFolderIndex> {
   if (!forceRefresh) {
     const cached = folderIndexCache.get(folderId);
@@ -303,11 +454,15 @@ export async function getDriveFolderIndex(
     if (persisted) {
       return persisted;
     }
+    const cloud = await loadCloudDriveFolderIndex(folderId);
+    if (cloud) {
+      return cloud;
+    }
   }
 
   if (!accessToken) {
     throw new DriveAuthError(
-      'Google Drive authorization is needed to scan this folder for the first time or refresh new images.',
+      'This Google Drive folder has not been synced yet. Sign in with Google once to index its SKU images for all devices.',
     );
   }
 
@@ -332,6 +487,13 @@ export async function getDriveFolderIndex(
   const index = buildFolderIndex(folderId, allFiles, indexedAt);
   folderIndexCache.set(folderId, index);
   savePersistedDriveFolderIndex(folderId, allFiles, indexedAt);
+
+  if (ownerId) {
+    void saveCloudDriveFolderIndex(ownerId, folderId, allFiles).catch((err) => {
+      console.error('Could not sync Drive folder catalog to cloud:', err);
+    });
+  }
+
   return index;
 }
 

@@ -113,6 +113,98 @@
         "createdAt",
         "expiresAt"
       ]
+    },
+    "DriveFolder": {
+      "title": "DriveFolder",
+      "description": "Non-sensitive synced SKU filename catalog metadata for a shared Google Drive folder so any device or account can match SKUs without repeating Drive OAuth.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the verified user who synced the folder index."
+        },
+        "folderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Google Drive folder ID."
+        },
+        "totalImageCount": {
+          "type": "integer",
+          "description": "Total number of image files indexed in the Drive folder (0 to 10000)."
+        },
+        "chunkCount": {
+          "type": "integer",
+          "description": "Number of bounded file chunks under /chunks (0 to 50)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the folder index was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the folder index was last refreshed."
+        }
+      },
+      "required": [
+        "ownerId",
+        "folderId",
+        "totalImageCount",
+        "chunkCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DriveFolderChunk": {
+      "title": "DriveFolderChunk",
+      "description": "A strictly bounded chunk (up to 200 image metadata entries) for a synced Google Drive SKU folder.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the folder index owner."
+        },
+        "folderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent Google Drive folder ID."
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "description": "Zero-based chunk index (0 to 49)."
+        },
+        "files": {
+          "type": "array",
+          "description": "Bounded list of up to 200 non-sensitive Drive image file metadata maps."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the chunk was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the chunk was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "folderId",
+        "chunkIndex",
+        "files",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -123,6 +215,14 @@
     "/picklists/{picklistId}/chunks/{chunkId}": {
       "schema": { "$ref": "#/entities/PicklistChunk" },
       "description": "Bounded chunks (max 50 items each) belonging to a saved picklist."
+    },
+    "/driveFolders/{folderId}": {
+      "schema": { "$ref": "#/entities/DriveFolder" },
+      "description": "Synced SKU image catalog metadata for a shared Google Drive folder."
+    },
+    "/driveFolders/{folderId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DriveFolderChunk" },
+      "description": "Bounded chunks (max 200 image entries each) belonging to a synced Google Drive folder."
     }
   }
 }

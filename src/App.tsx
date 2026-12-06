@@ -47,7 +47,9 @@ import {
   getCachedDriveFolderCount,
   getDriveFolderIndex,
   getPublicDriveFullResUrl,
+  getPublicDriveThumbnailFallbackUrl,
   getPublicDriveThumbnailUrl,
+  loadCloudDriveFolderIndex,
   lookupExactSkuInIndex,
 } from './services/driveMatcher';
 import {
@@ -57,7 +59,6 @@ import {
   deleteSharedPicklist,
   formatTimeRemaining,
   getSavedPublicAppUrl,
-  isPrivateDevHost,
   listOwnerActivePicklists,
   loadLocalWorkspaceSnapshot,
   loadSharedPicklistById,
@@ -291,6 +292,25 @@ export default function App() {
     };
   }, [user, sharedRouteId]);
 
+  // Hydrate cloud-synced Drive folder catalog silently so any device/account can match SKUs without OAuth
+  useEffect(() => {
+    if (!folderId || sharedRouteId) return;
+    const localCount = getCachedDriveFolderCount(folderId);
+    if (localCount !== null) {
+      setIndexedImageCount(localCount);
+      return;
+    }
+    let cancelled = false;
+    void loadCloudDriveFolderIndex(folderId).then((cloudIndex) => {
+      if (!cancelled && cloudIndex) {
+        setIndexedImageCount(cloudIndex.totalImageCount);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [folderId, sharedRouteId]);
+
   const handleGoogleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
     setIsLoggingIn(true);
     setAuthError(null);
@@ -301,10 +321,10 @@ export default function App() {
       setMatchErrorBanner(null);
       setShareError(null);
 
-      // Warm and persist the non-sensitive Drive filename index right after login
-      // so future page refreshes stay connected and match instantly without re-login popups.
+      // Warm, persist locally, and publish the non-sensitive Drive filename catalog to Firestore
+      // so future refreshes AND other accounts/devices can match SKUs without repeated OAuth popups.
       if (folderId) {
-        void getDriveFolderIndex(folderId, result.accessToken, true)
+        void getDriveFolderIndex(folderId, result.accessToken, true, result.user.uid)
           .then((idx) => setIndexedImageCount(idx.totalImageCount))
           .catch(() => {});
       }
@@ -355,13 +375,15 @@ export default function App() {
 
     setIsRefreshingFolder(true);
     try {
+      let currentUser = user;
       let token = accessToken ?? getAccessToken();
-      if (!token) {
+      if (!token || !currentUser) {
         const signedIn = await handleGoogleSignIn();
         if (!signedIn) return;
+        currentUser = signedIn.user;
         token = signedIn.accessToken;
       }
-      const freshIndex = await getDriveFolderIndex(folderId, token, true);
+      const freshIndex = await getDriveFolderIndex(folderId, token, true, currentUser.uid);
       setIndexedImageCount(freshIndex.totalImageCount);
     } catch (err: unknown) {
       if (err instanceof DriveAuthError) {
@@ -369,7 +391,12 @@ export default function App() {
         setAccessToken(null);
         const signedIn = await handleGoogleSignIn();
         if (signedIn) {
-          const freshIndex = await getDriveFolderIndex(folderId, signedIn.accessToken, true);
+          const freshIndex = await getDriveFolderIndex(
+            folderId,
+            signedIn.accessToken,
+            true,
+            signedIn.user.uid,
+          );
           setIndexedImageCount(freshIndex.totalImageCount);
         }
       } else {
@@ -662,16 +689,10 @@ export default function App() {
       return;
     }
 
-    // Only prompt Google Sign-In if the user is actually signed out.
-    // Once signed in, the cached Drive folder filename index lets matching run across page refreshes without re-prompting.
+    // Check memory -> localStorage -> Firestore Cloud folder catalog FIRST so any browser/account
+    // can match SKUs immediately even without Google Drive OAuth sign-in.
     let currentUser = user;
     let token = accessToken ?? getAccessToken();
-    if (!currentUser) {
-      const signedIn = await handleGoogleSignIn();
-      if (!signedIn) return;
-      currentUser = signedIn.user;
-      token = signedIn.accessToken;
-    }
 
     setIsMatching(true);
     setMatchErrorBanner(null);
@@ -691,9 +712,9 @@ export default function App() {
     try {
       let folderIndex;
       try {
-        folderIndex = await getDriveFolderIndex(folderId, token);
+        folderIndex = await getDriveFolderIndex(folderId, token, false, currentUser?.uid);
       } catch (indexErr: unknown) {
-        // First time scanning this Drive folder on this browser (or token expired while scanning)
+        // Folder has never been indexed yet (or token expired while scanning live) -> sign in once
         if (indexErr instanceof DriveAuthError) {
           clearAccessToken();
           setAccessToken(null);
@@ -710,7 +731,7 @@ export default function App() {
           }
           currentUser = signedIn.user;
           token = signedIn.accessToken;
-          folderIndex = await getDriveFolderIndex(folderId, token);
+          folderIndex = await getDriveFolderIndex(folderId, token, false, currentUser.uid);
         } else {
           throw indexErr;
         }
@@ -753,14 +774,16 @@ export default function App() {
       const mergedResults = { ...matchResults, ...resolvedUpdates };
       setMatchResults(mergedResults);
 
-      // Automatically save/update this picklist in Firestore (valid 48h) so a phone-ready share link is immediately ready!
-      void persistPicklistSnapshotToFirestore(
-        picklist,
-        mergedResults,
-        currentUser.uid,
-        folderId,
-        activeSavedPicklist,
-      );
+      // Automatically save/update this picklist in Firestore (valid 48h) when signed in
+      if (currentUser) {
+        void persistPicklistSnapshotToFirestore(
+          picklist,
+          mergedResults,
+          currentUser.uid,
+          folderId,
+          activeSavedPicklist,
+        );
+      }
 
       if (token) {
         for (const item of rowsNeedingDirectOriginal) {
@@ -819,6 +842,21 @@ export default function App() {
   const handleThumbnailFallback = (rowId: string) => {
     const result = matchResults[rowId];
     if (!result || result.status !== 'matched' || !result.file) return;
+    const fallbackUrl = getPublicDriveThumbnailFallbackUrl(result.file.id);
+    if (result.thumbnailUrl !== fallbackUrl) {
+      setMatchResults((prev) => {
+        const existing = prev[rowId];
+        if (!existing || existing.status !== 'matched') return prev;
+        return {
+          ...prev,
+          [rowId]: {
+            ...existing,
+            thumbnailUrl: fallbackUrl,
+          },
+        };
+      });
+      return;
+    }
     if (!result.originalImageUrl && !result.isLoadingOriginal) {
       void fetchOriginalForRow(rowId, result.file.id);
     }
@@ -890,6 +928,7 @@ export default function App() {
         setPdfError('This picklist has expired or was removed.');
         return;
       }
+      hasFreshUploadRef.current = false;
       setPicklist({
         fileName: loaded.summary.fileName,
         pageCount: loaded.summary.pageCount,
@@ -970,6 +1009,11 @@ export default function App() {
     return { total: values.length, matched, notFound, errors };
   }, [matchResults]);
 
+  const activeShareUrl = useMemo(
+    () => (activeSavedPicklist ? buildShareUrl(activeSavedPicklist.id) : null),
+    [activeSavedPicklist, publicAppUrl],
+  );
+
   // If opened with ?share=<picklistId>, render the phone-friendly shared picklist view directly!
   if (sharedRouteId) {
     return (
@@ -986,11 +1030,6 @@ export default function App() {
       : null;
 
   const isSignedIn = Boolean(user);
-  const activeShareUrl = useMemo(
-    () => (activeSavedPicklist ? buildShareUrl(activeSavedPicklist.id) : null),
-    [activeSavedPicklist, publicAppUrl],
-  );
-  const showPublishHint = isPrivateDevHost() && !publicAppUrl;
   const hasAnyMatches = matchSummary.matched > 0 || matchSummary.notFound > 0;
 
   return (
@@ -1221,21 +1260,6 @@ export default function App() {
                     {isSavingShareLink
                       ? 'Generating 48-hour shareable link…'
                       : 'Click Copy Share Link to save and generate a 48-hour phone link.'}
-                  </p>
-                )}
-
-                {showPublishHint && (
-                  <p className="text-xs text-amber-700 pt-0.5">
-                    To open this link on other people&apos;s phones without login, deploy/publish
-                    this app once (or set your deployed URL in{' '}
-                    <button
-                      type="button"
-                      onClick={() => setIsSetupOpen(true)}
-                      className="font-medium underline cursor-pointer"
-                    >
-                      Setup
-                    </button>
-                    ).
                   </p>
                 )}
 
